@@ -1,0 +1,13 @@
+packages:
+  - 'packages/*'
+
+# DSH SDK packages are peers resolved from the host profile tree at runtime;
+# workspace development must not try to install them as dependencies.
+autoInstallPeers: false
+
+# Native/optional build scripts the family's runtime dependencies need. pnpm
+# blocks install scripts by default; these are the ones the Host half uses.
+allowBuilds:
+  cpu-features: true
+  esbuild: true
+  ssh2: true
