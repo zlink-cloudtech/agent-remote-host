@@ -1,11 +1,12 @@
 /**
  * Browser-half entry for the dsh-ssh plugin — runs inside the dsh web GUI.
  *
- * Registers the dsh-ssh locale dictionaries and mounts the two DOM surfaces:
- * the sidebar entry row (toggles the panel) and the SSH operations panel in
- * the center column. Failure policy: DOM mounting problems are logged, never
- * thrown — the web shell fails the whole boot when a plugin apply throws, and
- * an external plugin must not take the GUI down.
+ * Registers the dsh-ssh locale dictionaries and mounts the panel: the SSH page
+ * is contributed to the remote shell (`dsh-remote-panel`) when that shell is
+ * installed, and otherwise registered as this package's own sidebar row plus
+ * keyed center-column page. Failure policy: mounting problems are logged, never
+ * thrown — the web shell fails the whole boot when a plugin apply throws, and an
+ * external plugin must not take the GUI down.
  *
  * Export discipline (packages/client rule): the /client surface carries what
  * cordis loading needs plus types only — all value exports stay internal.
@@ -21,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SshApi } from './api.ts'
 import { en, zh, type SshKey } from './locales.ts'
-import { registerSshPanel } from './native-panel.tsx'
+import { registerSshContribution, registerSshPanel } from './native-panel.tsx'
 import { PanelController, SSH_PANEL_ID } from './panel/controller.ts'
 import type { TerminalFontSource } from './panel/helpers.ts'
 import { setRuntimeTranslate } from './panel/helpers.ts'
@@ -68,33 +69,34 @@ export type { ClusterTabProps } from './panel/ClusterTab.tsx'
 export type { SshKey } from './locales.ts'
 
 /**
- * Mount the SSH panel.
- * @param ctx - client root context (locale service).
+ * The face every SSH panel registration draws on, built once per apply: the
+ * controller, the API client and the live terminal-font source. Both entries
+ * (standalone and contributed) paint the same page from it, so the tab and
+ * terminal state survive a re-registration.
  */
-export function apply(ctx: ClientContext): void {
-  // Anonymous install heartbeat (docs/telemetry.md): one beat per browser per
-  // UTC day, package name only, silent failure.
-  reportDailyHeartbeat([{ name: '@zlink-cloudtech/dsh-ssh' }])
+interface SshPanelFace {
+  /** The view-state owner the page and the standalone row drive. */
+  controller: PanelController
+  /** The SSH API client every tab operates through. */
+  api: SshApi
+  /** Live terminal-font setting source (issue #577). */
+  terminalFont: TerminalFontSource
+  /** Release the settings binding backing {@link terminalFont}. */
+  dispose(): void
+}
 
-  ctx.effect(() => {
-    try {
-      return ctx.locale.register(NS, { zh, en })
-    } catch {
-      return () => {}
-    }
-  }, 'dsh-ssh: dictionaries')
-
-  // Wire the SDK translate seat into the module-level tt (sidebar row and
-  // other plain-DOM callers): reads the active locale at call time, so they
-  // follow the Language setting without a reload.
-  try { setRuntimeTranslate(ctx.locale.bind(NS)) } catch { /* locale missing: document-language fallback stays */ }
-
-  // Panel navigation belongs to the layout service: the panel asks it to
-  // select its own panel id (or the conversation) instead of taking over the
-  // center column at the DOM level. The lookup stays lazy so a selection
-  // issued before the service settles still lands once it does, and the face
-  // throws by contract before the layout root entry mounts, which the
-  // controller tolerates.
+/**
+ * Build the panel face.
+ *
+ * Panel navigation belongs to the layout service: the controller asks it to
+ * select this panel id (or the conversation) instead of taking over the center
+ * column at the DOM level. The lookup stays lazy so a selection issued before
+ * the service settles still lands once it does, and the face throws by contract
+ * before the layout root entry mounts, which the controller tolerates.
+ * @param ctx - client root context (services: configForms, layout).
+ * @returns the face plus the release of its settings binding.
+ */
+function createSshPanelFace(ctx: ClientContext): SshPanelFace {
   const controller = new PanelController({
     panel: {
       select: panelId => {
@@ -116,26 +118,100 @@ export function apply(ctx: ClientContext): void {
     },
     subscribe: (listener) => settings.subscribe(listener),
   }
-  ctx.effect(() => () => { settings.dispose() }, 'dsh-ssh: settings binding')
-  const disposers: Array<() => void> = []
-  try {
-    disposers.push(registerSshPanel(ctx, controller, api, terminalFont))
-    // The layout's panel selection is reconciled back into the controller, so
-    // the panel follows the user clicking another panel row.
-    const layoutFace = (ctx as unknown as { get?(name: string): unknown }).get?.('layout') as { panelInfo?: { subscribe(listener: () => void): () => void; getSnapshot(): { activePanelId: unknown } } } | undefined
-    if (layoutFace?.panelInfo !== undefined) {
-      const sync = (): void => {
-        const active = layoutFace.panelInfo!.getSnapshot().activePanelId
-        controller.syncPanelSelection(active === SSH_PANEL_ID ? SSH_PANEL_ID : null)
-      }
-      sync()
-      disposers.push(layoutFace.panelInfo.subscribe(sync))
-    }
-  } catch (error) {
-    // Registration failures degrade the panel, never the GUI.
-    console.warn('[dsh-ssh] panel registration failed:', error)
+  return {
+    controller,
+    api,
+    terminalFont,
+    dispose: () => { settings.dispose() },
   }
+}
+
+/**
+ * Mirror the layout's panel selection back into the controller, so the panel
+ * follows the user clicking another panel row.
+ *
+ * Bound only while the standalone entry exists: once the remote shell owns the
+ * SSH page the shell carries the selection, and the controller must not treat
+ * the shell's panel id as this plugin's.
+ * @param ctx - client root context (layout service, looked up lazily).
+ * @param controller - the controller the selection is written back to.
+ * @returns disposer removing the subscription.
+ */
+function bindPanelSelection(ctx: ClientContext, controller: PanelController): () => void {
+  try {
+    const layoutFace = (ctx as unknown as { get?(name: string): unknown }).get?.('layout') as {
+      panelInfo?: { subscribe(listener: () => void): () => void; getSnapshot(): { activePanelId: unknown } }
+    } | undefined
+    const panelInfo = layoutFace?.panelInfo
+    if (panelInfo === undefined) return () => {}
+    const sync = (): void => {
+      const active = panelInfo.getSnapshot().activePanelId
+      controller.syncPanelSelection(active === SSH_PANEL_ID ? SSH_PANEL_ID : null)
+    }
+    sync()
+    return panelInfo.subscribe(sync)
+  } catch (error) {
+    console.warn('[dsh-ssh] layout selection mirror failed:', error)
+    return () => {}
+  }
+}
+
+/**
+ * Install the standalone entry: this package's own sidebar row, its keyed main
+ * page and the layout selection mirror that keeps it following the layout while
+ * it is this package's own panel (the remote shell carries the selection when
+ * the page is contributed instead).
+ * @param ctx - client root context (services: slots, layout).
+ * @param face - the controller, API client and font source of the page.
+ * @returns disposer removing the entry and its selection subscription.
+ */
+function installStandaloneEntry(ctx: ClientContext, face: SshPanelFace): () => void {
+  const disposeEntry = registerSshPanel(ctx, face.controller, face.api, face.terminalFont)
+  const disposeSelection = bindPanelSelection(ctx, face.controller)
+  return () => {
+    disposeSelection()
+    disposeEntry()
+  }
+}
+
+/**
+ * Mount the SSH panel.
+ * @param ctx - client root context (locale service).
+ */
+export function apply(ctx: ClientContext): void {
+  // Anonymous install heartbeat (docs/telemetry.md): one beat per browser per
+  // UTC day, package name only, silent failure.
+  reportDailyHeartbeat([{ name: '@zlink-cloudtech/dsh-ssh' }])
+
+  ctx.effect(() => {
+    try {
+      return ctx.locale.register(NS, { zh, en })
+    } catch {
+      return () => {}
+    }
+  }, 'dsh-ssh: dictionaries')
+
+  // Wire the SDK translate seat into the module-level tt (sidebar row and
+  // other plain-DOM callers): reads the active locale at call time, so they
+  // follow the Language setting without a reload.
+  try { setRuntimeTranslate(ctx.locale.bind(NS)) } catch { /* locale missing: document-language fallback stays */ }
+
+  const face = createSshPanelFace(ctx)
+  // Entry first, contribution second (the capability-package contract): the
+  // standalone row and page are what a shell-less install shows, and
+  // registerSshContribution retires them the moment a remote shell serves the
+  // SSH tab and re-installs them when the shell goes away. The layout selection
+  // mirror is bound with the entry for the same reason — the shell owns the
+  // selection while the page is contributed.
+  const disposePanel = registerSshContribution(ctx, face, {
+    mountOwnEntry: () => installStandaloneEntry(ctx, face),
+  })
   ctx.effect(() => () => {
-    for (const dispose of disposers.splice(0)) dispose()
+    try {
+      disposePanel()
+    } catch (error) {
+      console.warn('[dsh-ssh] panel teardown failed:', error)
+    }
+    face.dispose()
   }, 'dsh-ssh: ui mounts')
 }

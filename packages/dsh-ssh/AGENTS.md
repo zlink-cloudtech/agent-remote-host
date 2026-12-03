@@ -65,8 +65,17 @@ dsh Web GUI 的远程 SSH 运维插件：Host 进程内的持久 ssh2 连接池 
 
 ## 面板与终端会话
 
-- client 半区经官方槽位注册**原生中栏面板**：`native-panel.tsx` 往 shell 自己的
-  面板列表（`sidebar.panellist`）贡献一行、往布局的 keyed `main` 槽贡献页面，
+- client 半区有**两种入口，二者只存在一个**：`native-panel.tsx` 先照旧用官方槽位
+  注册自带入口（`sidebar.panellist` 行 id `ssh`、order 40 + keyed `main` 页），
+  再 `ctx.inject(['remoteShell'])` 向 `dsh-remote-panel` 贡献 `ssh` 标签页
+  （order 10）；壳出现即撤下自带入口，壳卸载/版本不收即恢复。`registerSshPanel`
+  保持原语义供回退使用，`registerSshContribution` 负责贡献与切换；注册失败只
+  `console.warn`，绝不 throw。
+- 贡献形态下页面以 `embedded` 渲染（不画自己的页头，含 `data-dsh-center-view-back`），
+  `active` 恒为 true（壳只挂载当前标签页）；`SshPanel` 的 `active` 仍回落到
+  `controller.panelOpen`，非嵌入形态行为不变。layout 的 `syncPanelSelection` 只在
+  自带入口存在时绑定，嵌入时选择权归壳。
+- 自带入口仍往 shell 自己的面板列表贡献一行、往布局的 keyed `main` 槽贡献页面，
   并驱动 `ctx.layout.selectPanel`——与任务看板、技能中心同形，行盒 / 标签 /
   高亮 / 折叠轨道归 shell，本包不再 DOM 接管中栏。
 - 页签、hosts 页的「连接」请求与**终端会话 id** 存在 `panel/controller.ts`：

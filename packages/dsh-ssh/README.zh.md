@@ -75,7 +75,7 @@ dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
 
 ```
 
-安装后**重启 `dsh web`**：侧边栏出现「SSH」入口；Agent 提示词中自动出现插件说明。
+安装后**重启 `dsh web`**。与 `@zlink-cloudtech/dsh-remote-panel` 一起安装时，本面板成为共享「远程」入口下的 `SSH` 一级标签；单独安装时仍保留自带的「SSH」侧边栏入口。Agent 提示词中自动出现插件说明。
 
 ## 配置
 
@@ -106,6 +106,7 @@ pnpm --filter @zlink-cloudtech/dsh-ssh build   # tsc 类型 + tsdown 双半区�
 - ssh_config 导入会展开 `Include`（glob、`~`、多路径、相对配置目录），但不支持环境变量与 `%` token；`Host a b` 这类多 pattern 行仍只导入第一个 pattern。
 - 断点续传（resume）暂未实现。
 - Agent 工具的传输为宿主机器本地路径（与 ssh-skill 相同的语义）。
+- 面板贡献给远程壳时不再渲染自己的页头：侧边栏入口、`SSH | K8s` 一级标签与「返回会话」都归壳。
 
 ## 数据遥测
 

@@ -61,6 +61,20 @@ describe('SshPanel L2 semantic attributes (#506)', () => {
     expect(panel).not.toBeNull()
   })
 
+  it('drops the panel header when the remote shell hosts the page', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    roots.push(root)
+    await act(async () => { root.render(<SshPanel controller={fakeController()} api={fakeApi()} embedded active />) })
+
+    // The remote shell draws the chrome and the way back to the conversation
+    expect(container.querySelector('[data-dsh-center-view-back=""]')).toBeNull()
+    // The page still carries its plugin marker and its tab bar
+    expect(container.querySelector('[data-dsh-plugin="ssh"]')).not.toBeNull()
+    expect(container.querySelector('[data-dsh-part="tab-bar"]')).not.toBeNull()
+  })
+
   it('tags every tab button as the tab part', async () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
