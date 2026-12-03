@@ -6,6 +6,7 @@
 | 日期 | 2026-12-03 |
 | 主题 | 登记 kubeconfig → 看当前 `use-context` → 一键 apply 到目标 context；之后由用户自己开终端操作 |
 | 关联 | 仓库 `AGENTS.md`（能力包纪律）、`packages/dsh-ssh`（参考实现） |
+| 状态 | 已实现（PR #1，分支 `feat/kube-context-switcher`）；设计与实施说明见 [2026-12-03-plan-kube-context-switcher.md](./2026-12-03-plan-kube-context-switcher.md) |
 
 > 变更说明：v0.1 包含资源浏览 / 监控 / describe / 日志 / 写操作。按 2026-12-03 的指示，
 > 这些全部移出 MVP（见 §2.2 与 §13 的未排期清单）。本版只做**集群 context 级别的管理**：
