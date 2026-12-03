@@ -1,0 +1,7 @@
+# dsh-remote-panel bundle patch: inserts the remote shell row into the
+# web profile roster. The row mounts the host half (a no-op) and loads the
+# browser half, which contributes the single "remote" sidebar entry and the
+# first-level SSH | K8s tab bar that dsh-ssh and dsh-kube populate.
+- insert:
+    - id: remote-panel
+      name: '@zlink-cloudtech/dsh-remote-panel'

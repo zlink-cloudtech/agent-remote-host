@@ -1,0 +1,8 @@
+# dsh-kube bundle patch: inserts the Kubernetes context-switch plugin row
+# into the web profile roster. Host half: /api/dsh-kube routes, the kube_*
+# agent tools and the dshKube service. Browser half: the K8s page contributed
+# into the remote shell (falls back to its own sidebar entry when the shell is
+# absent).
+- insert:
+    - id: kube
+      name: '@zlink-cloudtech/dsh-kube'

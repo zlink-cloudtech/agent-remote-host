@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kubernetes",
+    "description": "用 kubeconfig 查看并切换当前 context"
+  }
+}
