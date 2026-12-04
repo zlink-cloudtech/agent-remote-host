@@ -126,3 +126,7 @@ pnpm --filter @zlink-cloudtech/dsh-ssh test   # store + 引擎单测（内嵌 ss
 pnpm run typecheck
 pnpm run build
 ```
+
+生成副本（`src/dsh-home.ts`、`src/http.ts`、`src/client/contract.ts` 等 8 个）**不入库**，
+由 `scripts/sync-shared.mjs` 在每条脚本开头按包重建；不要提交或手改，改共享逻辑只改
+`shared/`，再重跑 `pnpm build`。
