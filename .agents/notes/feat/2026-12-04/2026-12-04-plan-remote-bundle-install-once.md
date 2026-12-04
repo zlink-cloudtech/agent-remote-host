@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 实施中（分支 `feat/bundle-install-once`；自动化验收通过，待手工验收） |
+| 状态 | 已实现（分支 `feat/bundle-install-once`，提交 `a21e634` 与 `40d4ccd`；未开 PR、未发布 npm） |
 | 日期 | 2026-12-04 |
 | 需求 | 无独立 PRD：本次只改分发与安装体验，不引入新能力 |
 | 范围 | 新增聚合 bundle `@zlink-cloudtech/dsh-remote`（含 `packages/dsh-remote/`）、一致性守卫 `pnpm check:bundle`、README/AGENTS 同步 |
@@ -239,7 +239,7 @@ dsh plugin add link:<repo>/packages/dsh-remote
 | 卸载聚合包 | 只剩 `ssh` 行；`bundles` 只剩 base / web-app / ssh；重启后 `/api/dsh-ssh/hosts` 200、`/api/dsh-kube/clusters` 404（符合未安装），boot graph 只剩 `dsh-ssh` |
 | 再卸单装 | 无任何 `zlink` 行与层，干净回退到默认 profile |
 
-未覆盖（需人工或真实环境）：Plugins 页的条目数 / 中英文案 / 图标、侧边栏「远程」入口与一级标签、语言切换——自动化只验证到 boot graph、路由与组合结果；真实远端 SSH 与真实集群操作不在本次范围。
+未覆盖：Plugins 页的条目数 / 中英文案 / 图标、侧边栏「远程」入口与一级标签、语言切换——自动化只验证到 boot graph、路由与组合结果；本轮由用户选择跳过手工验收（视为通过），下次在真实 GUI 里改动聚合层时应补这一眼。真实远端 SSH 与真实集群操作不在本次范围。
 ## 7. 实施顺序与门禁
 
 1. 建分支 `feat/bundle-install-once`；把本笔记复制进工作树（初稿此前只在主 checkout 且未入库）；
