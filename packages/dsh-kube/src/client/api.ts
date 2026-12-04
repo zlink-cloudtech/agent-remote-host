@@ -6,6 +6,9 @@
  */
 import {
   KUBE_API,
+  type KubeActivateRequest,
+  type KubeActivationStatus,
+  type KubeDeactivateRequest,
   type KubeApplyRequest,
   type KubeApplyResult,
   type KubeBackupInfo,
@@ -142,5 +145,26 @@ export class KubeApi {
   async restore(request: KubeRestoreRequest): Promise<KubeRestoreResult> {
     const response = await fetch(KUBE_API.restore, jsonBody(request))
     return readJson<KubeRestoreResult>(response)
+  }
+
+  /** Read the terminal activation state, previewing one cluster when given. */
+  async activationStatus(clusterId?: string): Promise<KubeActivationStatus> {
+    const response = await fetch(KUBE_API.activation + query({ cluster: clusterId }))
+    const body = await readJson<{ activation: KubeActivationStatus }>(response)
+    return body.activation
+  }
+
+  /** Activate one cluster in the terminal profile, or record a manual activation. */
+  async activate(request: KubeActivateRequest): Promise<KubeActivationStatus> {
+    const response = await fetch(KUBE_API.activate, jsonBody(request))
+    const body = await readJson<{ activation: KubeActivationStatus }>(response)
+    return body.activation
+  }
+
+  /** Remove the terminal activation. */
+  async deactivate(request: KubeDeactivateRequest = {}): Promise<KubeActivationStatus> {
+    const response = await fetch(KUBE_API.deactivate, jsonBody(request))
+    const body = await readJson<{ activation: KubeActivationStatus }>(response)
+    return body.activation
   }
 }

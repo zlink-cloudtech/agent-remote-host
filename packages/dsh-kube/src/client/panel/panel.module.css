@@ -215,6 +215,63 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.badge[data-kind='ok'] {
+  color: var(--dsw-alias-state-success-primary);
+  border-color: var(--dsw-alias-state-success-primary);
+}
+
+.badge[data-kind='error'] {
+  color: var(--dsw-alias-state-error-primary);
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+/* --- kubeconfig file list ------------------------------------------------------- */
+
+.fileList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+  max-height: 160px;
+}
+
+.fileListHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fileListTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.fileTableWrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+}
+
+.fileTable {
+  font-size: 12px;
+}
+
+.fileTable tbody tr {
+  cursor: default;
+}
+
+.filePath {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
 /* --- table -------------------------------------------------------------------- */
 
 .tableWrap {
@@ -395,6 +452,17 @@
 .banner[data-kind='ok'] {
   color: var(--dsw-alias-state-success-primary);
   border-color: var(--dsw-alias-state-success-primary);
+}
+
+.activationBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.activationText {
+  flex: 1;
+  min-width: 0;
 }
 
 .bannerHint {

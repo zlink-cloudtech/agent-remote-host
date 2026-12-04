@@ -17,7 +17,13 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { KubeClusterPatch, KubeClusterPayload, KubeErrorCode } from './protocol.ts'
+import type {
+  KubeActivationEffector,
+  KubeClusterPatch,
+  KubeClusterPayload,
+  KubeErrorCode,
+  KubeShellKind,
+} from './protocol.ts'
 import { dshHome } from './dsh-home.ts'
 
 /** On-disk store format this build writes. */
@@ -68,6 +74,25 @@ export interface KubeClusterRecord {
   /** Last-change timestamp (ms). */
   updatedAt: number
 }
+
+/** The single terminal activation persisted in the store. */
+export interface KubeActivationRecord {
+  /** Active cluster id. */
+  clusterId: string
+  /** Which side effect the activation uses. */
+  effector: KubeActivationEffector
+  /** Resolved kubeconfig files exported at activation time. */
+  files: string[]
+  /** Shell profile the block lives in (shell-profile only). */
+  profilePath?: string
+  /** Export syntax of that profile (shell-profile only). */
+  shell?: KubeShellKind
+  /** Activation timestamp (ms). */
+  activatedAt: number
+}
+
+/** Shell kinds a stored activation may declare. */
+const SHELL_KINDS: readonly KubeShellKind[] = ['zsh', 'bash', 'fish', 'posix', 'powershell']
 
 /** The absolute path of the store file this process reads. */
 export function storePath(): string {
@@ -134,6 +159,12 @@ function normalizePaths(raw: unknown): string[] {
   return paths
 }
 
+/** Compare two path lists element by element. */
+function samePaths(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((value, index) => value === b[index])
+}
+
 /** Trim and validate the optional note; an empty value clears it. */
 function normalizeDescription(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined
@@ -144,6 +175,42 @@ function normalizeDescription(raw: unknown): string | undefined {
     throw new KubeError('E_INVALID_INPUT', `description must be at most ${MAX_DESCRIPTION_LENGTH} characters`)
   }
   return description
+}
+
+/** Validate the optional activation record, preserving unknown fields is not needed here. */
+function normalizeActivation(raw: unknown): KubeActivationRecord | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (!isRecord(raw)) throw new Error('the store activation field is not an object')
+  const clusterId = typeof raw.clusterId === 'string' ? raw.clusterId.trim() : ''
+  if (clusterId === '') throw new Error('the store activation has no clusterId')
+  const effector = raw.effector
+  if (effector !== 'shell-profile' && effector !== 'manual') {
+    throw new Error('the store activation has an invalid effector')
+  }
+  const files = Array.isArray(raw.files)
+    ? raw.files.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+    : []
+  if (files.length === 0) throw new Error('the store activation has no files')
+  if (typeof raw.activatedAt !== 'number' || !Number.isFinite(raw.activatedAt)) {
+    throw new Error('the store activation has no activatedAt')
+  }
+  const profilePath = typeof raw.profilePath === 'string' && raw.profilePath.trim() !== ''
+    ? raw.profilePath
+    : undefined
+  const shell = typeof raw.shell === 'string' && SHELL_KINDS.includes(raw.shell as KubeShellKind)
+    ? raw.shell as KubeShellKind
+    : undefined
+  if (effector === 'shell-profile' && (profilePath === undefined || shell === undefined)) {
+    throw new Error('the store shell-profile activation has no profilePath or shell')
+  }
+  return {
+    clusterId,
+    effector,
+    files,
+    activatedAt: raw.activatedAt,
+    ...(profilePath !== undefined ? { profilePath } : {}),
+    ...(shell !== undefined ? { shell } : {}),
+  }
 }
 
 /** Generate an unused cluster id. */
@@ -205,6 +272,34 @@ export class ClusterStore {
     return cluster === undefined ? undefined : { ...cluster }
   }
 
+  /** The single terminal activation, or undefined when none is recorded. */
+  activation(): KubeActivationRecord | undefined {
+    const record = normalizeActivation(this.load().raw.activation)
+    return record === undefined ? undefined : { ...record, files: [...record.files] }
+  }
+
+  /**
+   * Persist the single activation. The active cluster must still be registered.
+   * @param record - the activation to store.
+   */
+  setActivation(record: KubeActivationRecord): void {
+    const loaded = this.load()
+    if (!loaded.clusters.some(cluster => cluster.id === record.clusterId)) {
+      throw new KubeError('E_CLUSTER_REMOVED', `cluster '${record.clusterId}' is not registered`)
+    }
+    const normalized = normalizeActivation(record)
+    if (normalized === undefined) throw new KubeError('E_INVALID_INPUT', 'activation is required')
+    this.save(loaded, loaded.clusters, { ...loaded.raw, activation: normalized })
+  }
+
+  /** Remove the activation record without touching any kubeconfig or profile file. */
+  clearActivation(): void {
+    const loaded = this.load()
+    const raw = { ...loaded.raw }
+    delete raw.activation
+    this.save(loaded, loaded.clusters, raw)
+  }
+
   /**
    * Register one cluster.
    * @param payload - display name, kubeconfig paths and optional note.
@@ -250,7 +345,12 @@ export class ClusterStore {
       next.name = name
     }
     if (patch.kubeconfigPaths !== undefined) {
-      next.kubeconfigPaths = normalizePaths(patch.kubeconfigPaths)
+      const paths = normalizePaths(patch.kubeconfigPaths)
+      const activation = this.activation()
+      if (activation?.clusterId === id && !samePaths(current.kubeconfigPaths, paths)) {
+        throw new KubeError('E_CLUSTER_ACTIVE', 'the active cluster cannot change its kubeconfig paths; deactivate it first')
+      }
+      next.kubeconfigPaths = paths
     }
     if (patch.description !== undefined) {
       const description = normalizeDescription(patch.description)
@@ -271,6 +371,9 @@ export class ClusterStore {
    */
   delete(id: string): void {
     const loaded = this.load()
+    if (this.activation()?.clusterId === id) {
+      throw new KubeError('E_CLUSTER_ACTIVE', 'the active cluster cannot be removed; deactivate it first')
+    }
     const clusters = loaded.clusters.filter(candidate => candidate.id !== id)
     if (clusters.length === loaded.clusters.length) {
       throw new KubeError('E_CLUSTER_REMOVED', `cluster '${id}' is not registered`)
@@ -288,6 +391,7 @@ export class ClusterStore {
    */
   replace(clusters: readonly KubeClusterRecord[]): KubeClusterRecord[] {
     const loaded = this.load()
+    const activation = this.activation()
     const prior = new Map(loaded.clusters.map(cluster => [cluster.id, cluster]))
     const seenIds = new Set<string>()
     const seenNames = new Set<string>()
@@ -315,6 +419,13 @@ export class ClusterStore {
       }
       return row
     })
+    if (activation !== undefined) {
+      const before = prior.get(activation.clusterId)
+      const active = next.find(row => row.id === activation.clusterId)
+      if (before === undefined || active === undefined || !samePaths(before.kubeconfigPaths, active.kubeconfigPaths)) {
+        throw new KubeError('E_CLUSTER_ACTIVE', 'the active cluster cannot be removed or change its kubeconfig paths; deactivate it first')
+      }
+    }
     this.save(loaded, next)
     return next.map(cluster => ({ ...cluster }))
   }
@@ -353,13 +464,13 @@ export class ClusterStore {
   }
 
   /** Write the full file atomically, preserving unknown top-level fields. */
-  private save(loaded: LoadedStore, clusters: ClusterRow[]): void {
+  private save(loaded: LoadedStore, clusters: ClusterRow[], raw: Record<string, unknown> = loaded.raw): void {
     if (loaded.version > STORE_VERSION) {
       throw new KubeError('E_INVALID_INPUT', `store version ${loaded.version} is newer than ${STORE_VERSION}; upgrade the plugin before writing`)
     }
     const directory = dirname(this.path)
     if (!existsSync(directory)) mkdirSync(directory, { recursive: true, mode: 0o700 })
-    const next = { ...loaded.raw, version: STORE_VERSION, clusters }
+    const next = { ...raw, version: STORE_VERSION, clusters }
     const tmp = `${this.path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
     try {
       writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })

@@ -19,10 +19,12 @@ interface ClusterSummary {
   contextCount?: number
   writeTarget?: string
   status?: { kind: 'ok' }
+  active: boolean
 }
 
 /** The read result the stub hands back. */
 interface ReadResult {
+  active: boolean
   current?: string
   contexts: Array<{ name: string; cluster: string; user: string }>
   writeTarget: string
@@ -56,8 +58,10 @@ class StubEngine {
 
   async read(id: string): Promise<ReadResult> {
     const names = this.contexts[id] ?? []
+    const active = this.find(id)?.active ?? false
     if (names.length === 0) throw new Error('unreadable')
     return {
+      active,
       current: names[0],
       contexts: names.map(name => ({ name, cluster: `c-${name}`, user: 'u' })),
       writeTarget: '/home/user/.kube/config',
@@ -103,8 +107,8 @@ describe('kube_list_contexts', () => {
 
   it('lists every registered cluster with contexts and the current context', async () => {
     const stub = new StubEngine([
-      { id: 'k-11111111', name: 'prod', kubeconfigPaths: ['/home/user/.kube/prod.yaml'], createdAt: 1, updatedAt: 1 },
-      { id: 'k-22222222', name: 'staging', kubeconfigPaths: ['/home/user/.kube/staging.yaml'], createdAt: 2, updatedAt: 2 },
+      { id: 'k-11111111', name: 'prod', kubeconfigPaths: ['/home/user/.kube/prod.yaml'], createdAt: 1, updatedAt: 1, active: true },
+      { id: 'k-22222222', name: 'staging', kubeconfigPaths: ['/home/user/.kube/staging.yaml'], createdAt: 2, updatedAt: 2, active: false },
     ], {
       'k-11111111': ['prod-sh', 'prod-bj'],
       'k-22222222': ['staging-1'],
@@ -113,8 +117,8 @@ describe('kube_list_contexts', () => {
     const value = await run(tool, {})
     expect(value).toEqual({
       clusters: [
-        { id: 'k-11111111', name: 'prod', currentContext: 'prod-sh', contexts: ['prod-sh', 'prod-bj'] },
-        { id: 'k-22222222', name: 'staging', currentContext: 'staging-1', contexts: ['staging-1'] },
+        { id: 'k-11111111', name: 'prod', active: true, currentContext: 'prod-sh', contexts: ['prod-sh', 'prod-bj'] },
+        { id: 'k-22222222', name: 'staging', active: false, contexts: ['staging-1'] },
       ],
     })
     // The projection never carries a kubeconfig path or the write target.
@@ -122,23 +126,25 @@ describe('kube_list_contexts', () => {
     expect(serialized).not.toContain('/home/user')
     expect(serialized).not.toContain('kubeconfig')
     expect(serialized).not.toContain('writeTarget')
+    expect(serialized).not.toContain('profile')
+    expect(serialized).not.toContain('export')
     // And it never wrote anything.
     expect(stub.applyCalls).toEqual([])
     const text = render(tool, value)
-    expect(text).toContain('cluster | id | current context | contexts')
+    expect(text).toContain('cluster | id | active | current context | contexts')
     expect(text).toContain('prod-sh, prod-bj')
   })
 
   it('resolves the cluster filter by id and by display name', async () => {
     const stub = new StubEngine([
-      { id: 'k-11111111', name: 'prod', kubeconfigPaths: ['/a'], createdAt: 1, updatedAt: 1 },
+      { id: 'k-11111111', name: 'prod', kubeconfigPaths: ['/a'], createdAt: 1, updatedAt: 1, active: true },
     ], { 'k-11111111': ['prod-sh'] })
     const tool = kubeListContextsTool(engineOf(stub))
     expect(await run(tool, { cluster: 'k-11111111' })).toEqual({
-      clusters: [{ id: 'k-11111111', name: 'prod', currentContext: 'prod-sh', contexts: ['prod-sh'] }],
+      clusters: [{ id: 'k-11111111', name: 'prod', active: true, currentContext: 'prod-sh', contexts: ['prod-sh'] }],
     })
     expect(await run(tool, { cluster: ' PROD ' })).toEqual({
-      clusters: [{ id: 'k-11111111', name: 'prod', currentContext: 'prod-sh', contexts: ['prod-sh'] }],
+      clusters: [{ id: 'k-11111111', name: 'prod', active: true, currentContext: 'prod-sh', contexts: ['prod-sh'] }],
     })
   })
 
@@ -152,21 +158,21 @@ describe('kube_list_contexts', () => {
 
   it('keeps the other clusters when one cannot be read', async () => {
     const stub = new StubEngine([
-      { id: 'k-11111111', name: 'prod', kubeconfigPaths: ['/a'], createdAt: 1, updatedAt: 1 },
-      { id: 'k-22222222', name: 'broken', kubeconfigPaths: ['/b'], createdAt: 2, updatedAt: 2 },
+      { id: 'k-11111111', name: 'prod', kubeconfigPaths: ['/a'], createdAt: 1, updatedAt: 1, active: true },
+      { id: 'k-22222222', name: 'broken', kubeconfigPaths: ['/b'], createdAt: 2, updatedAt: 2, active: false },
     ], { 'k-11111111': ['prod-sh'], 'k-22222222': [] })
     const tool = kubeListContextsTool(engineOf(stub))
     const value = await run(tool, {})
     expect(value).toEqual({
       clusters: [
-        { id: 'k-11111111', name: 'prod', currentContext: 'prod-sh', contexts: ['prod-sh'] },
-        { id: 'k-22222222', name: 'broken', contexts: [] },
+        { id: 'k-11111111', name: 'prod', active: true, currentContext: 'prod-sh', contexts: ['prod-sh'] },
+        { id: 'k-22222222', name: 'broken', active: false, contexts: [] },
       ],
     })
   })
 
   it('explains an empty registry in the rendered text', () => {
     expect(renderClusters([])).toContain('dsh-kube panel (GUI)')
-    expect(renderClusters([{ id: 'k-1', name: 'prod', contexts: [] }])).toContain('(not set)')
+    expect(renderClusters([{ id: 'k-1', name: 'prod', active: true, contexts: [] }])).toContain('(not set)')
   })
 })

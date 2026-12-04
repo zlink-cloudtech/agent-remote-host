@@ -1,7 +1,7 @@
 /**
  * The `/api/dsh-kube` route family.
  *
- * Eight exact paths, one handler each, dispatching by HTTP method (the
+ * Nine exact paths, one handler each, dispatching by HTTP method (the
  * webserver's keyed route registry rejects duplicate paths). Every entry runs
  * the same admission first: the host's own connection decision when it admits
  * the request, otherwise the strict loopback fence — a forwarding header alone
@@ -22,6 +22,7 @@ import { connectionAdmits, type HostConnectionReader } from './connection-trust.
 import type { KubeEngine } from './engine.ts'
 import {
   KUBE_API,
+  type KubeActivationEffector,
   type KubeClusterPatch,
   type KubeClusterPayload,
   type KubeErrorCode,
@@ -47,11 +48,21 @@ function statusOf(error: unknown): number {
     case 'E_INVALID_INPUT':
     case 'E_INVALID_NAME':
     case 'E_AMBIGUOUS':
+    case 'E_PROFILE_UNSUPPORTED':
+    case 'E_PROFILE_NOT_FOUND':
+    case 'E_PROFILE_NOT_TEXT':
+    case 'E_PROFILE_TOO_LARGE':
       return 400
     case 'E_CLUSTER_REMOVED':
       return 404
     case 'E_STALE_FILE':
     case 'E_LOCKED':
+    case 'E_CLUSTER_NOT_ACTIVE':
+    case 'E_CLUSTER_ACTIVE':
+    case 'E_ACTIVATION_DRIFT':
+    case 'E_ACTIVE_PROFILE_CHANGED':
+    case 'E_PROFILE_AMBIGUOUS':
+    case 'E_NO_KUBECONFIG':
       return 409
     default:
       return 500
@@ -88,6 +99,18 @@ function parseSnapshot(value: unknown): KubeSnapshot | undefined {
     return { path, mtimeMs, size, sha256 }
   })
   return { writeTarget, files }
+}
+
+/** Validate one profile file snapshot echoed by the panel. */
+function parseFileSnapshot(value: unknown): KubeFileSnapshot | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!isRecord(value)) throw new KubeError('E_INVALID_INPUT', 'profile must be a file snapshot object')
+  const { path, mtimeMs, size, sha256 } = value
+  if (typeof path !== 'string' || path === '') throw new KubeError('E_INVALID_INPUT', 'profile.path is required')
+  if (typeof mtimeMs !== 'number' || typeof size !== 'number' || typeof sha256 !== 'string') {
+    throw new KubeError('E_INVALID_INPUT', 'profile must carry path, mtimeMs, size and sha256')
+  }
+  return { path, mtimeMs, size, sha256 }
 }
 
 /**
@@ -286,6 +309,79 @@ export function makeRoutes(deps: KubeRoutesDeps): WebRoute[] {
           const backupId = typeof payload.backupId === 'string' && payload.backupId !== '' ? payload.backupId : undefined
           const snapshot = parseSnapshot(payload.snapshot)
           writeJson(res, 200, await engine.restore(id, backupId, snapshot))
+        } catch (error) {
+          writeFailure(res, error)
+        }
+      },
+    },
+    // ------------------------------------------------------- /activation
+    {
+      kind: 'exact',
+      path: KUBE_API.activation,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (refuse(req, res)) return
+        if ((req.method ?? 'GET') !== 'GET') {
+          methodNotAllowed(res, req)
+          return
+        }
+        try {
+          const url = new URL(req.url ?? '/', 'http://localhost')
+          const cluster = url.searchParams.get('cluster') ?? undefined
+          writeJson(res, 200, { activation: await engine.activationStatus(cluster === '' ? undefined : cluster) })
+        } catch (error) {
+          writeFailure(res, error)
+        }
+      },
+    },
+    // --------------------------------------------------------- /activate
+    {
+      kind: 'exact',
+      path: KUBE_API.activate,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (refuse(req, res)) return
+        if ((req.method ?? '') !== 'POST') {
+          methodNotAllowed(res, req)
+          return
+        }
+        const payload = await body(req, res)
+        if (payload === undefined) return
+        try {
+          const id = typeof payload.id === 'string' ? payload.id : ''
+          if (id === '') throw new KubeError('E_INVALID_INPUT', 'id is required')
+          const effector = payload.effector
+          if (effector !== undefined && effector !== 'shell-profile' && effector !== 'manual') {
+            throw new KubeError('E_INVALID_INPUT', 'effector must be shell-profile or manual')
+          }
+          const snapshot = parseFileSnapshot(payload.profile)
+          writeJson(res, 200, {
+            activation: await engine.activate(id, {
+              ...(effector !== undefined ? { effector: effector as KubeActivationEffector } : {}),
+              ...(snapshot !== undefined ? { snapshot } : {}),
+            }),
+          })
+        } catch (error) {
+          writeFailure(res, error)
+        }
+      },
+    },
+    // ------------------------------------------------------- /deactivate
+    {
+      kind: 'exact',
+      path: KUBE_API.deactivate,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (refuse(req, res)) return
+        if ((req.method ?? '') !== 'POST') {
+          methodNotAllowed(res, req)
+          return
+        }
+        const payload = await body(req, res)
+        if (payload === undefined) return
+        try {
+          const snapshot = parseFileSnapshot(payload.profile)
+          writeJson(res, 200, { activation: await engine.deactivate(snapshot) })
         } catch (error) {
           writeFailure(res, error)
         }

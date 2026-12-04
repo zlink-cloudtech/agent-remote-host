@@ -19,12 +19,17 @@
 import { randomBytes } from 'node:crypto'
 import { chmodSync, renameSync, unlinkSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { KubeActivation } from './activation.ts'
 import { BackupStore, BACKUP_KEEP } from './backups.ts'
+import { dshHome } from './dsh-home.ts'
 import { mergeKubeconfigPaths, snapshotFiles, snapshotsMatch, writeTargetOf } from './kubeconfig.ts'
 import { DEFAULT_COMMAND_TIMEOUT_MS, resolveKubectl, runKubectl } from './kubectl.ts'
 import type {
   KubeApplyResult,
+  KubeActivationEffector,
+  KubeActivationStatus,
   KubeBackupInfo,
   KubeClusterStatus,
   KubeClusterSummary,
@@ -56,6 +61,14 @@ export interface KubeEngineOptions {
   backups?: BackupStore
   /** Home directory used for `~` expansion (tests). */
   home?: string
+  /** Shell profile setting for terminal activation; empty auto-detects. */
+  shellProfilePath?: string
+  /** Profile backup directory override (tests). */
+  profileBackups?: string
+  /** Environment used for shell detection (tests). */
+  env?: NodeJS.ProcessEnv
+  /** Platform used for shell detection (tests). */
+  platform?: NodeJS.Platform
 }
 
 /** One cluster read status remembered for the list projection. */
@@ -148,6 +161,9 @@ export class KubeEngine {
   /** Backups kept per cluster. */
   private backupKeep: number
 
+  /** The single terminal activation. */
+  readonly activation: KubeActivation
+
   /** Home directory used for `~` expansion. */
   private readonly home: string | undefined
 
@@ -177,13 +193,36 @@ export class KubeEngine {
     this.commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS
     this.backupKeep = options.backupKeep ?? BACKUP_KEEP
     this.home = options.home
+    this.activation = new KubeActivation(store, {
+      home: options.home ?? homedir(),
+      env: options.env ?? process.env,
+      platform: options.platform ?? process.platform,
+      profileBackups: options.profileBackups ?? join(dshHome(), 'kube-profile-backups'),
+      shellProfilePath: options.shellProfilePath ?? '',
+    })
   }
 
   /** Apply a (volatile) config change without remounting the plugin. */
-  setOptions(options: { kubectlPath?: string; commandTimeoutMs?: number; backupKeep?: number }): void {
+  setOptions(options: { kubectlPath?: string; commandTimeoutMs?: number; backupKeep?: number; shellProfilePath?: string }): void {
     if (options.kubectlPath !== undefined) this.kubectlPath = options.kubectlPath
     if (options.commandTimeoutMs !== undefined) this.commandTimeoutMs = options.commandTimeoutMs
     if (options.backupKeep !== undefined) this.backupKeep = options.backupKeep
+    if (options.shellProfilePath !== undefined) this.activation.setOptions({ shellProfilePath: options.shellProfilePath })
+  }
+
+  /** The terminal activation state, optionally previewing one cluster's files. */
+  activationStatus(clusterId?: string): Promise<KubeActivationStatus> {
+    return this.activation.status(clusterId)
+  }
+
+  /** Activate one cluster in the terminal profile (or record a manual activation). */
+  activate(id: string, options: { effector?: KubeActivationEffector; snapshot?: KubeFileSnapshot } = {}): Promise<KubeActivationStatus> {
+    return this.activation.activate(id, options)
+  }
+
+  /** Remove the terminal activation. */
+  deactivate(snapshot?: KubeFileSnapshot): Promise<KubeActivationStatus> {
+    return this.activation.deactivate(snapshot)
   }
 
   // ---------------------------------------------------------------- list
@@ -264,6 +303,7 @@ export class KubeEngine {
     return this.withWriteLock(id, async () => {
       const controller = this.beginOperation()
       try {
+        await this.activation.assertEffective(id)
         const prepared = await this.prepare(record)
         this.assertFresh(prepared, expected)
         const bin = resolveKubectl(this.kubectlPath)
@@ -357,6 +397,7 @@ export class KubeEngine {
     return this.withWriteLock(id, async () => {
       const controller = this.beginOperation()
       try {
+        await this.activation.assertEffective(id)
         const prepared = await this.prepare(record)
         this.assertFresh(prepared, expected)
         const backups = await this.backups.listBackups(record.id)
@@ -418,6 +459,7 @@ export class KubeEngine {
     })
     return {
       cluster: this.summarize(record),
+      active: this.store.activation()?.clusterId === record.id,
       ...(view.current !== undefined ? { current: view.current } : {}),
       contexts: view.contexts,
       writeTarget: prepared.writeTarget,
@@ -476,6 +518,7 @@ export class KubeEngine {
       ...(record.description !== undefined ? { description: record.description } : {}),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
+      active: this.store.activation()?.clusterId === record.id,
       ...(cached === undefined
         ? {}
         : {

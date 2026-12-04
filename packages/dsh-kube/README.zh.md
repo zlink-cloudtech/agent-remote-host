@@ -12,27 +12,29 @@
 
 <p align="center">
   <strong>在 DSH Web GUI 里查看并切换当前 kubeconfig context</strong><br>
-  <em>集群登记 · KUBECONFIG 合并视图 · 当前 use-context · 带备份与撤销的保真切换</em>
+  <em>集群登记 · 终端激活 · KUBECONFIG 合并视图 · 当前 use-context · 带备份与撤销的保真切换</em>
 </p>
 
 面向 DSH Web GUI 的 Kubernetes **上下文开关**。它不浏览、也不操作你的集群：登记你本来就在用的
-kubeconfig 文件，看清当前是哪个 context，一次确认完成切换——然后打开你自己的终端，`kubectl`
-已经指向新的 context。所有操作都在本地：读 context 与切 context 都不访问 API Server，也不会触发
-exec 认证插件。
+kubeconfig 文件，**先把一个集群激活到终端**，再一次确认切换它的 context——你自己的终端里
+`kubectl` 已经指向新的 context。所有操作都在本地：读 context 与切 context 都不访问 API Server，
+也不会触发 exec 认证插件。
 
 ## 能力
 
 | 能力 | 说明 |
 | --- | --- |
 | 集群登记 | 名称 + 1–8 条 kubeconfig 路径（文件或目录），存 `$DSH_HOME/dsh-kube.json`（0600、原子写）。只存路径，绝不复制凭据或 kubeconfig 内容 |
+| 文件状态 | 详情页列出解析后的 kubeconfig 文件，并用状态列显示正常/缺失/不可读/目录为空，同时标出生效文件；侧栏圆点表示激活状态，不再表示文件健康度 |
+| 终端激活 | 同一时刻只有一个**激活集群**。`shell-profile` 激活在快照校验与备份之后，向 `shellProfilePath`（默认自动识别 zsh/bash/fish 的启动文件）追加一个受管理的 `export KUBECONFIG=...` 块；`manual` 只记录激活状态、不写文件。新开终端或 `source` 后生效 |
 | 合并视图 | 路径展开、目录扫描 `*.yaml/*.yml/*.conf/*.kubeconfig`、按真实路径去重，只把合并结果作为子进程的 `KUBECONFIG`，不修改你的 shell 环境 |
-| 当前 context | 读 `kubectl config view -o json`，显示合并后的 `current-context`，以及切换会写入哪个文件（合并列表的第一个文件） |
+| 当前 context | 读**激活集群**的 `kubectl config view -o json`，显示合并后的 `current-context`，以及切换会写入哪个文件（合并列表的第一个文件）；未激活集群只读浏览 |
 | context 列表 | 每条 context 的名称、cluster、user、默认 namespace，当前项有标记 |
-| 应用切换 | 一次确认后写 `current-context`。写入前做快照校验（外部改过就拒绝覆盖）、备份，再用**保真**方式只替换 `current-context` 一行，注释与未知字段不丢 |
+| 应用切换 | 一次确认后写**激活集群**的 `current-context`。写入前做快照校验（外部改过就拒绝覆盖）、备份，再用**保真**方式只替换 `current-context` 一行，注释与未知字段不丢 |
 | 校验 | 先写临时文件并用 `kubectl config current-context` 与 `kubectl config view` 双校验，通过后原子替换；随后回读合并视图，失败自动恢复备份 |
 | 撤销 | 用同样的快照校验与回读，恢复被写入文件的最新备份 |
-| Agent 工具 | `kube_list_contexts`（只读）：已登记集群、context 列表与当前项。**不提供**写工具——切换 context 会改变用户全局环境，必须由人操作 |
-| 跨插件服务 | `dshKube`（`DSH_KUBE_API_VERSION = 1`）提供 `clusters.list/find`、`contexts(id)`、`useContext(id, name)`；路径、文件内容与凭据一律不外露 |
+| Agent 工具 | `kube_list_contexts`（只读）：已登记集群、context 列表、`active` 标记与激活集群的当前 context。**不提供**写/激活工具——两者都必须由人在 GUI 操作 |
+| 跨插件服务 | `dshKube`（`DSH_KUBE_API_VERSION = 2`）提供 `clusters.list/find`（含 `active`）、`contexts(id)`、`useContext(id, name)`；路径、profile 信息、文件内容与凭据一律不外露 |
 
 插件是共享「远程」面板里的一个标签（见 `@zlink-cloudtech/dsh-remote-panel`）；单独安装时会回退到
 自己的侧边栏入口。
@@ -43,19 +45,41 @@ exec 认证插件。
 并静默丢弃 schema 不认识的顶层字段（已用 kubectl 1.33.9 实测）。本插件改为文本级替换，再用 kubectl
 校验结果、原子替换文件——文件其余部分逐字节不变。
 
+## 为什么要写 shell profile
+
+DSH 目前没有内置终端，要让某个 kubeconfig 成为终端实际使用的那一份，只能设置 shell 启动文件里的
+`KUBECONFIG`。激活就是这个显式副作用：一次确认后向 EOF 追加一个受管理块（写前备份、校验外部
+修改），覆盖之前的 `KUBECONFIG`，直到停用。`manual` 激活是不支持自动写 profile 的平台、自行
+管理 `KUBECONFIG` 的用户，以及未来内置终端的逃生口——激活状态独立于 profile 副作用。
+
 ## 安全模型
 
-- 只存 kubeconfig **路径**；token、证书、exec 插件参数与文件内容不会进入存储、日志、Agent 输出或
-  `dshKube` 服务面。
+- 只存 kubeconfig **路径**、profile 路径与激活记录；token、证书、exec 插件参数与文件内容不会进入
+  存储、日志、Agent 输出或 `dshKube` 服务面。
 - 不联网：`config view` 与 `config use-context` 都是本地操作，不会执行 exec 认证插件。
-- 写 `current-context` 会改变本机所有终端指向的集群，所以每次都要显式确认、备份、回读校验与撤销。
+- 激活会修改你指定的 shell 启动文件（`shellProfilePath`，默认自动识别），且只追加/移除一个受管理
+  块：必须显式确认、自动备份（0600）、校验外部修改；插件加载/停用/卸载时绝不自动改 profile。
+- 写 `current-context` 会改变使用该 kubeconfig 的终端指向的集群，所以每次切换都要显式确认、
+  备份、回读校验与撤销。
 - `/api/dsh-kube/*` 先采用宿主 `connection` 决策，缺失或拒绝时回退严格 loopback；转发头本身不放行。
 - 备份本身就是凭据副本：目录 0700、文件 0600、每集群保留 10 份，绝不写进日志、错误信息或对话。
+  profile 备份在 `$DSH_HOME/kube-profile-backups/`（保留 3 份），按同样纪律处理。
 
 ## 已知限制
 
 - 需要 `kubectl`（可通过插件设置 `kubectlPath` 指定路径）。
-- 只写 `current-context`；context / cluster / user 一律只读。
+- 只写激活 kubeconfig 的 `current-context` 与 profile 里的受管理激活块；context / cluster / user
+  一律只读。
+- 集群必须先激活才能切换 context。同一个 profile 里激活另一个集群会替换块；换到另一个 profile
+  必须先停用。
+- 一次只支持一个 profile；自动识别 zsh/bash/fish。Windows/PowerShell 与自行管理 `KUBECONFIG`
+  的场景使用 `manual` 激活（对话框会显示命令）。
+- 激活需要新开终端或 `source`；已经打开的终端仍用旧的 `KUBECONFIG`。激活后的 context 切换会
+  立即影响这些终端。
+- 块追加在 EOF；之后的行或 source 的文件如果再次设置 `KUBECONFIG` 仍可能覆盖它，插件看不到
+  这些情况，请把块保持在最后。
+- 多个 DSH home 共用同一个 profile 会互相覆盖激活；旧实例会显示激活漂移。
+- 卸载前建议先停用：插件有意不在卸载时重写 profile，已安装的块会保留到你在面板里移除。
 - 快照校验比较修改时间、大小与 SHA-256；读取与写入之间文件被改动会返回 `E_STALE_FILE`，不覆盖。
 - kubeconfig 必须能被 kubectl 解析；解析失败原样报错，该集群的切换按钮禁用。
 - 不做 `~/.kube/config` 自动发现，需要显式登记路径。

@@ -1,6 +1,6 @@
 {
   "name": "@zlink-cloudtech/dsh-kube",
-  "description": "Kubernetes context management for the dsh web GUI, driven by kubeconfig only: register clusters (name + kubeconfig paths), see the merged current-context and its write target, and apply a context switch with backup, read-back verification and undo. Local kubectl config operations only — the MVP never contacts a cluster. Agent tool: kube_list_contexts (read-only).",
+  "description": "Kubernetes context management for the dsh web GUI, driven by kubeconfig only: register clusters (name + kubeconfig paths), activate one cluster in the terminal (or record a manual activation), see the active cluster's merged current-context, and apply a context switch with backup, read-back verification and undo. Local kubectl config operations only — the MVP never contacts a cluster. Agent tool: kube_list_contexts (read-only).",
   "version": "0.5.0",
   "icon": "icon.svg",
   "type": "module",

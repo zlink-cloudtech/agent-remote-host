@@ -8,9 +8,33 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
 
 - kubeconfig 文件是唯一事实来源。插件只登记**路径**，不复制、不合并、不写回其它字段。
 - 存储 `$DSH_HOME/dsh-kube.json`（目录 0700、文件 0600、tmp + rename 原子写）；只存
-  `id / name / kubeconfigPaths / description`；`current-context` 永远从文件读，绝不缓存为真相。
+  `id / name / kubeconfigPaths / description` 与顶层 `activation`（激活状态）；`current-context`
+  永远从文件读，绝不缓存为真相。
 - 合并视图 = `KUBECONFIG` 环境变量（`path.delimiter` 拼接），只传给 kubectl 子进程，不改宿主环境。
 - MVP **不连集群**：读取与切换都只走 `kubectl config`，不访问 API Server、不触发 exec 认证插件。
+
+## 终端激活（唯一的第二写目标）
+
+- 同一时刻只允许一个**激活集群**：`dsh-kube.json` 顶层 `activation` 记录 clusterId、effector
+  （`shell-profile` / `manual`）、解析后的文件列表、profile 路径与 shell；激活状态由 store 拥有，
+  profile 块只是可验证的投影。
+- 只有**有效激活**的集群才显示 current 并允许 apply/restore；未激活集群只读浏览，写入返回
+  `E_CLUSTER_NOT_ACTIVE`，激活失效返回 `E_ACTIVATION_DRIFT`。
+- `shell-profile` effector 只改一个受管理块：起始/结束 marker 固定、块内只有 cluster id 注释、
+  一行 export 与结束 marker；块追加在 EOF，单个块，块外字节不变（CRLF/权限位/符号链接目标按
+  现有 writer 纪律处理）。manual effector 不碰任何文件，只记激活状态。
+- profile 路径只来自插件配置 `shellProfilePath` 或宿主自动识别（zsh/bash/fish）；**绝不接受 HTTP
+  请求指定写目标**。profile 必须存在、可读可写、UTF-8、≤ 1 MiB；多块或残缺 marker 一律
+  `E_PROFILE_AMBIGUOUS`，不自动“修好”。
+- 写 profile 前必须：快照校验（mtime/size/sha256，失败 `E_STALE_FILE`）→ 0600 备份到
+  `$DSH_HOME/kube-profile-backups/`（保留 3 份）→ 同目录 0600 tmp → 保留原 mode → rename；
+  store 更新失败必须用备份回写 profile 并报 `E_ACTIVATION_FAILED`。
+- 激活集群的删除与 kubeconfig 路径修改由 store 拒绝（`E_CLUSTER_ACTIVE`）；重命名/备注可以。
+  不同 profile 之间的切换必须先停用（`E_ACTIVE_PROFILE_CHANGED`）。
+- 插件加载/停用/卸载**不自动**改 profile；激活持续到显式停用。停用先按**记录里的** profile
+  收尾，配置已改也能清理；记录不存在但配置 profile 有孤儿块时，停用负责清理。
+- 真实 profile 只允许在用户显式点击激活后写入；测试必须用临时 profile + 临时 HOME，绝不能
+  读写真实 `~/.zshrc`。
 
 ## 写入不变量（违反即事故）
 
@@ -35,6 +59,8 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
 
 - kubeconfig 路径是面板专用元数据：只能出现在 `/api/dsh-kube/*` 的本机响应里；
   **不得**进入 `dshKube` 服务面、`kube_list_contexts` 输出、日志或错误文本。
+- 终端 profile 路径、export 值、激活记录同样只属于面板/本机路由；服务面与工具只给
+  `active: boolean` 与 context 名称。
 - token、证书、client-key、exec 插件命令、kubeconfig 原文一律不外露；备份同样按凭据对待。
 - 错误信息可以带 kubectl stderr，但不得附带文件内容；输出截断后标明截断。
 - Agent 只能只读：工具面固定为 `kube_list_contexts`，不新增写工具。切换 context 改变用户全局
@@ -58,6 +84,9 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
   副本不入库、由 build 前重建，不要手改或提交），不 import 壳或其它能力包。
 - 选中集群 / context 等视图状态放在 `src/client/panel/controller.ts`：布局只在面板选中时挂载页面。
 - 409 `E_STALE_FILE` 必须提示「文件已被外部修改」并刷新，不得自动重试写入。
+- 侧栏状态点表示**激活状态**（绿 = 有效激活，红 = 激活异常，灰 = 未激活）；kubeconfig 文件
+  健康度在详情页的文件列表（路径 + 状态列：正常/缺失/不可读/目录为空/生效文件），不再用状态点
+  表达。
 
 ## 测试
 
@@ -65,7 +94,9 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
   不依赖真实集群；真实用例以环境变量 opt-in。
 - 必须覆盖：多文件合并与写目标、目录扫描、去重、保真替换的字节级不变、重复键拒绝、CRLF、
   幂等、stale 409、回读不一致回滚、备份 0600 与裁剪、restore、名称唯一、服务面无路径、
-  工具只读、路由准入 403。
+  工具只读、路由准入 403；终端激活的块写入/移除/替换、CRLF 与权限位、符号链接目标、
+  manual、漂移（缺失/被改/文件列表变化/profile 改变/孤儿块）、stale、激活集群删除/改路径拒绝、
+  服务面与工具无 profile/export。
 - 契约或字段变更同批改：`tests/service.test.ts` 的「不含路径与凭据」断言、README、本文。
 
 ## 提交前检查

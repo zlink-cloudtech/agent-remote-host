@@ -24,7 +24,9 @@ export interface AgentClusterRow {
   id: string
   /** Display name the user chose. */
   name: string
-  /** Context the kubeconfig currently activates, when one is set. */
+  /** Whether this is the single terminal-active cluster. */
+  active: boolean
+  /** Context the active kubeconfig currently activates; absent for inactive clusters. */
   currentContext?: string
   /** Context names of this cluster. */
   contexts: string[]
@@ -35,12 +37,13 @@ export function renderClusters(rows: readonly AgentClusterRow[]): string {
   if (rows.length === 0) {
     return 'no Kubernetes clusters are registered — add one in the dsh-kube panel (GUI) first'
   }
-  const header = 'cluster | id | current context | contexts'
-  const separator = '--- | --- | --- | ---'
+  const header = 'cluster | id | active | current context | contexts'
+  const separator = '--- | --- | --- | --- | ---'
   const lines = rows.map(row => [
     row.name,
     row.id,
-    row.currentContext ?? '(not set)',
+    row.active ? 'yes' : 'no',
+    row.active ? (row.currentContext ?? '(not set)') : '(inactive)',
     row.contexts.length === 0 ? '-' : row.contexts.join(', '),
   ].join(' | '))
   return [header, separator, ...lines].join('\n')
@@ -54,7 +57,7 @@ export function renderClusters(rows: readonly AgentClusterRow[]): string {
 export function kubeListContextsTool(engine: KubeEngine) {
   return defineTool({
     name: 'kube_list_contexts',
-    description: 'List registered Kubernetes clusters with their contexts and the context each kubeconfig currently activates. Read-only: it runs a local `kubectl config view`, never contacts a cluster, never shows kubeconfig paths or credentials, and never switches a context — switching changes the user\'s terminals and is done by the user in the dsh-kube panel (GUI).',
+    description: 'List registered Kubernetes clusters with their contexts and the active cluster\'s current context. Read-only: it runs a local `kubectl config view`, never contacts a cluster, never shows kubeconfig or profile paths or credentials, and never switches or activates a context — the user must activate one cluster in the dsh-kube panel (GUI) first.',
     parameters: {
       cluster: { type: 'string', description: 'Optional registered cluster id or display name; omit to list every registered cluster.' },
     },
@@ -72,6 +75,7 @@ export function kubeListContextsTool(engine: KubeEngine) {
               properties: {
                 id: { type: 'string', required: true },
                 name: { type: 'string', required: true },
+                active: { type: 'boolean', required: true },
                 currentContext: { type: 'string' },
                 contexts: { type: 'array', items: { type: 'string' }, required: true },
               },
@@ -93,7 +97,8 @@ export function kubeListContextsTool(engine: KubeEngine) {
           rows.push({
             id: cluster.id,
             name: cluster.name,
-            ...(read.current !== undefined ? { currentContext: read.current } : {}),
+            active: read.active,
+            ...(read.active && read.current !== undefined ? { currentContext: read.current } : {}),
             contexts: read.contexts.map(row => row.name),
           })
         } catch {
@@ -102,7 +107,8 @@ export function kubeListContextsTool(engine: KubeEngine) {
           rows.push({
             id: cluster.id,
             name: cluster.name,
-            ...(cluster.currentContext !== undefined ? { currentContext: cluster.currentContext } : {}),
+            active: cluster.active,
+            ...(cluster.active && cluster.currentContext !== undefined ? { currentContext: cluster.currentContext } : {}),
             contexts: engine.cachedContexts(cluster.id),
           })
         }
@@ -113,7 +119,7 @@ export function kubeListContextsTool(engine: KubeEngine) {
 }
 
 /** Resolve an id or display name to a registered cluster, or explain the GUI step. */
-function resolveCluster(engine: KubeEngine, wanted: string): { id: string; name: string; currentContext?: string } {
+function resolveCluster(engine: KubeEngine, wanted: string): { id: string; name: string; active: boolean; currentContext?: string } {
   const byId = engine.find(wanted)
   if (byId !== undefined) return byId
   const byName = engine.store.findByName(wanted)

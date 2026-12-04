@@ -170,6 +170,55 @@ describe('update / delete / replace', () => {
   })
 })
 
+describe('activation', () => {
+  it('persists one activation, preserves unknown fields and clears it', () => {
+    const { store, path } = makeStore()
+    const cluster = store.create(basePayload)
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+    raw.custom = { keep: true }
+    writeFileSync(path, JSON.stringify(raw, null, 2) + '\n')
+    store.setActivation({
+      clusterId: cluster.id,
+      effector: 'shell-profile',
+      files: ['/tmp/config'],
+      profilePath: '/tmp/.zshrc',
+      shell: 'zsh',
+      activatedAt: 42,
+    })
+    expect(store.activation()).toMatchObject({ clusterId: cluster.id, effector: 'shell-profile', files: ['/tmp/config'] })
+    const saved = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+    expect(saved.custom).toEqual({ keep: true })
+    expect((saved.activation as Record<string, unknown>).profilePath).toBe('/tmp/.zshrc')
+    store.clearActivation()
+    expect(store.activation()).toBeUndefined()
+    expect((JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>).activation).toBeUndefined()
+  })
+
+  it('refuses to delete or re-path the active cluster but allows a rename', () => {
+    const { store } = makeStore()
+    const first = store.create({ name: 'one', kubeconfigPaths: ['/a'] })
+    store.create({ name: 'two', kubeconfigPaths: ['/b'] })
+    store.setActivation({ clusterId: first.id, effector: 'manual', files: ['/a'], activatedAt: 1 })
+    expect(() => store.delete(first.id)).toThrow(KubeError)
+    expect(() => store.update(first.id, { kubeconfigPaths: ['/c'] })).toThrow(KubeError)
+    expect(() => store.update(first.id, { name: 'one-renamed' })).not.toThrow()
+    expect(() => store.update(first.id, { kubeconfigPaths: ['/a'] })).not.toThrow()
+    store.clearActivation()
+    expect(() => store.delete(first.id)).not.toThrow()
+  })
+
+  it('reports a malformed activation record instead of guessing', () => {
+    const { store, path } = makeStore()
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, JSON.stringify({
+      version: 1,
+      clusters: [{ id: 'k-1', name: 'one', kubeconfigPaths: ['/a'], createdAt: 1, updatedAt: 1 }],
+      activation: { clusterId: 'k-1', effector: 'shell-profile', files: ['/a'], activatedAt: 1 },
+    }))
+    expect(() => store.activation()).toThrow(/profilePath/)
+  })
+})
+
 describe('file discipline', () => {
   it('reports a corrupt store verbatim and never rebuilds it', () => {
     const { store, path } = makeStore()

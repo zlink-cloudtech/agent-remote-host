@@ -26,7 +26,7 @@
 export const DSH_KUBE_SERVICE = 'dshKube'
 
 /** Version of this contract; a consumer restates the number it was built against. */
-export const DSH_KUBE_API_VERSION = 1
+export const DSH_KUBE_API_VERSION = 2
 
 /**
  * One registered cluster as the service reports it.
@@ -41,7 +41,9 @@ export interface DshKubeCluster {
   id: string
   /** User-chosen display name. */
   name: string
-  /** Context the kubeconfig currently activates, when one is set. */
+  /** Whether this is the single terminal-active cluster. */
+  active: boolean
+  /** Context the active kubeconfig currently activates; absent for inactive clusters. */
   currentContext?: string
   /** Context names known from the last read. */
   contexts: string[]
