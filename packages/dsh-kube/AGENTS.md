@@ -10,6 +10,7 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
 - 存储 `$DSH_HOME/dsh-kube.json`（目录 0700、文件 0600、tmp + rename 原子写）；只存
   `id / name / kubeconfigPaths / description`；`current-context` 永远从文件读，绝不缓存为真相。
 - 合并视图 = `KUBECONFIG` 环境变量（`path.delimiter` 拼接），只传给 kubectl 子进程，不改宿主环境。
+- MVP **不连集群**：读取与切换都只走 `kubectl config`，不访问 API Server、不触发 exec 认证插件。
 
 ## 写入不变量（违反即事故）
 

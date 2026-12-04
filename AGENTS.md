@@ -5,45 +5,130 @@
 
 一句话原则：**一个远端能力 = 一个独立插件包；能力之间零源码依赖；公共设施单独成包。**
 
+> 本文件只写仓库级知识。进入 `packages/<pkg>/` 前先读该包 `AGENTS.md`；包内布局、命令与
+> 约束不在此重复，冲突时以包内为准。
+
 ## 仓库结构
 
 ```
+.agents/notes/        需求与设计记录：feat/<YYYY-MM-DD>/<YYYY-MM-DD>-{prd,plan}-<slug>.md
 packages/
-  dsh-ssh/           主机管理 / Web 终端 / SFTP / 端口转发 / 集群执行 +
-                     6 个 Agent 工具 + dshSsh 服务面（向远程壳贡献 SSH 页）
-  dsh-kube/          kubeconfig context 管理：集群登记 / 当前 use-context /
-                     保真切换（备份 + 回读校验 + 撤销）+ kube_list_contexts（只读）
-                     + dshKube 服务面（向远程壳贡献 K8s 页）
-  dsh-remote-panel/  远程 UI 壳：唯一侧边栏入口 + 一级标签 SSH | K8s；
-                     客户端服务 remoteShell 供能力包贡献页面
-  dsh-remote-core/   按需提取的公共包（尚未创建）
-shared/              Host 侧共享源码 + client 构建预设（唯一事实源）
-  host/              dsh-home / http / loopback / connection-trust / mount-once /
-                     tool-surface / pair-access / run-guarded / console-output / detached-work
-  client/            telemetry.ts（匿名安装心跳）/ remote-panel-contract.ts（远程壳契约）
-  tsdown.client.ts   client 半区打包预设（被各包 tsdown.config.ts import）
-  web-platform.ts    平台模块表（shell 注入的 require 白名单）
-scripts/             sync-shared.mjs 等仓库脚本
+  dsh-ssh/            SSH 能力包：主机管理 / 终端 / SFTP / 端口转发 / 集群执行
+  dsh-kube/           Kubernetes context 管理能力包（只切换 context，不连集群）
+  dsh-remote-panel/   远程 UI 壳：唯一边栏入口 + 一级标签
+  dsh-remote-core/    按需提取的公共包（尚未创建）
+shared/               Host 侧共享源码 + client 构建预设（唯一事实源）
+  host/               dsh-home / http / loopback / connection-trust / mount-once /
+                      tool-surface / pair-access / run-guarded / console-output / detached-work
+  client/             telemetry.ts（匿名安装心跳）/ remote-panel-contract.ts（远程壳契约）
+  types/              css-modules.d.ts（CSS Modules 类型声明）
+  tsdown.client.ts    client 半区打包预设（被各包构建配置 import）
+  vitest-client-aliases.ts  client 单测的模块别名
+  web-platform.ts     平台模块表（shell 注入的 require 白名单）
+scripts/
+  sync-shared.mjs     shared/ → 各包生成副本的同步与 --check 漂移校验
 ```
+
+每个包内部的文件布局与命令以该包 `AGENTS.md` 和源码为准；新包直接照抄
+`packages/dsh-ssh/` 的骨架，根文件不再罗列 `src/` 结构。
+
+根目录另有 `package.json`（workspace 根）、`pnpm-workspace.yaml`、`pnpm-lock.yaml`、
+`README.md`、`AGENTS.md`（本文件）、`LICENSE`。
 
 现状要点：
 
-- `packages/dsh-ssh/AGENTS.md` 是该包的权威细则，**在 `packages/dsh-ssh/**` 下优先于本文件**。
+- 每个包都有自己的 `AGENTS.md`，**在 `packages/<pkg>/**` 下优先于本文件**；
+  `packages/dsh-ssh/AGENTS.md` 写得最细，可作为新包的样板。
 - workspace 已建立：根 `package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml`，
-  统一用 `pnpm -r` / `pnpm --filter`；根 README 描述仓库结构。
+  统一用 `pnpm -r` / `pnpm --filter`；根 README 是面向用户的仓库说明。
 - `shared/` 已从 dsh-web 迁入。各包内的 `dsh-home.ts`、`http.ts`、`loopback.ts`、
-  `connection-trust.ts`、`mount-once.ts`、`tool-surface.ts`、`client/telemetry.ts` 都是
-  **生成副本**（文件头标注 "Do not edit this copy"），由 `scripts/sync-shared.mjs` 按
-  `MANIFEST` 从 `shared/` 同步。改共享逻辑只改 `shared/`，再跑 `pnpm sync-shared` 提交
-  生成副本；`pnpm sync-shared:check` 校验漂移。新增消费方时把目标路径加进 `MANIFEST`。
+  `connection-trust.ts`、`mount-once.ts`、`tool-surface.ts`、`client/telemetry.ts` 与
+  `client/contract.ts` 都是**生成副本**（文件头标注 "Do not edit this copy"），由
+  `scripts/sync-shared.mjs` 按 `MANIFEST` 从 `shared/` 同步。改共享逻辑只改 `shared/`，
+  再跑 `pnpm sync-shared` 提交生成副本；`pnpm sync-shared:check` 校验漂移。新增消费方时
+  把目标路径加进 `MANIFEST`。
 - `dsh-remote-panel` 是唯一持有侧边栏入口的包：能力包先注册自己的入口，`remoteShell`
   出现后撤下并改为贡献一级标签页，壳卸载后各自恢复（见该包 `AGENTS.md`）。
-- `packages/dsh-kube/` 已实现 context 级管理（见下节）；新增同类能力按 dsh-ssh/dsh-kube
-  的骨架复制，并同时补 `shared/` 的消费目标与 `remoteShell` 贡献。
+- `packages/dsh-kube/` 已实现 context 级管理，细则见 `packages/dsh-kube/AGENTS.md`。
+- 需求与设计记录放在 `.agents/notes/`，规则见下一节；新需求先落 PRD/plan，再动代码。
 - macOS 上真实 sshd 的 SFTP 用例在 DSH 沙箱内会失败（sshd 自身沙箱初始化被拒：
   `sandbox_init: Operation not permitted`），需要以宿主完整权限运行；其余用例正常。
 
-## 架构不变量
+## Notes（需求与设计记录）
+
+`.agents/notes/` 记录**代码与 AGENTS 承载不了的东西**：需求边界、为什么这样做、放弃了
+什么、怎么验收。它是开发过程的记录，不是第二份规格书；与代码或本文件冲突时，以代码与
+AGENTS 为准。
+
+### 目录与命名
+
+```
+.agents/notes/<type>/<YYYY-MM-DD>/<YYYY-MM-DD>-<kind>-<slug>.md
+```
+
+- `<type>`：笔记类别，与分支类型同名。当前只有 `feat`（新能力或行为变更）；将来需要
+  `fixbug`、`refactor` 等时按同样形状新建，不混用 `feat`。
+- 目录 `<YYYY-MM-DD>`：该需求的**起始日期**，一个需求一个目录；目录日期与文件名前缀
+  保持一致，便于按时间检索与排序。
+- `<kind>`：`prd`（需求规格）或 `plan`（设计与实施）。同一 slug 的 PRD 与 plan 必须
+  成对、同目录、相互链接。
+- `<slug>`：与分支 `feat/<slug>` 的描述段完全一致，全小写、`-` 连接、2–5 个词
+  （如 `kube-context-switcher`）；不要用中文、日期或 update / tmp 之类无信息量命名。
+- 示例：`.agents/notes/feat/2026-12-03/2026-12-03-prd-kube-context-switcher.md` 与
+  同目录的 `2026-12-03-plan-kube-context-switcher.md`。
+
+### 新需求怎么放
+
+1. 先按全局规范建分支 `feat/<slug>`；笔记 slug 直接复用分支描述，不再另起名字。
+2. 开发前写 PRD：`.agents/notes/feat/<今天>/<今天>-prd-<slug>.md`，目录不存在就创建。
+3. plan 在实施前或实施中补，**放进 PRD 所在的那个日期目录**；即使隔了几天，也不新建
+   日期目录，避免同一需求被拆散。
+4. 交付时把状态、PR 号 / 分支与验收结论回填到两份文档的头部表格，并修正与实现不一致的
+   描述。
+5. 成为长期规则的决策（架构不变量、安全纪律、构建门禁）必须提炼进本文件或包级
+   `AGENTS.md`；notes 只解释来龙去脉，不作为规则来源。
+
+只有 `plan` 的改动（分发、构建、流程类，没有独立 PRD）也放 `feat/<日期>/`，并在头部
+「需求」栏写「无独立 PRD：<原因>」。纯机械修改、依赖升级、格式化、局部 UI 调整不写
+notes。
+
+### 文件骨架
+
+两份文档都以头部表格开头（沿用现有笔记的写法）：
+
+```md
+| 项 | 内容 |
+| --- | --- |
+| 状态 | 计划（未实施）/ 实施中 / 已实现（PR #N，分支 `feat/<slug>`） |
+| 日期 | YYYY-MM-DD（本文件最近一次修订） |
+| 需求 | 同目录 PRD 的相对链接；PRD 自身可写「见本文件」 |
+| 范围 | 本次做什么 |
+| 不做 | 明确排除的项 |
+```
+
+- **PRD**：背景 → 目标与非目标 → 用户场景与需求落点 → 验收标准（AE-1…AE-n）→
+  未排期。回答「做什么、为什么、怎么算完成」，不写实现细节。
+- **plan**：决策记录（D-1…D-n，逐条写依据与被否方案）→ 架构与数据流 → 实施步骤 →
+  风险与回滚 → 验收对照。回答「怎么落、为什么这样落」，与 PRD 的 AE 一一对应。
+- 交叉引用只用**同目录相对链接**（`[plan](./2026-12-03-plan-<slug>.md)`），不写绝对
+  路径、不写纯文字标题；文档改名或移动时同批修复入站链接。
+- 笔记不写入凭据、私钥、口令、token、kubeconfig 原文或主机敏感地址；引用配置只写
+  路径与字段名。
+
+### 维护
+
+- 状态必须反映现实：合并前把「计划」改成「已实现（PR #N）」并写验收结论；长期停留在
+  「计划」的笔记，下次开工时先更新范围再继续。
+- 一个 slug 一个目录，prd/plan 成对；推翻旧决策时新增「取代」一节并链接后继笔记，不要
+  静默改写历史结论。
+- `.agents/notes/` 全部入库，不写 `INDEX.md`：目录树与文件名就是索引，用 `rg` 检索。
+
+## 总体架构与不变量
+
+仓库只有三层：`dsh-remote-panel` 是壳，只负责侧边栏入口与一级标签，不实现任何能力；能力包
+（`dsh-ssh`、`dsh-kube`）各带 host 与 client 双半区，彼此零 import；`shared/` 是唯一共享
+源，按 `MANIFEST` 同步生成副本到各包。壳与能力之间只有运行期客户端服务 `remoteShell`，
+能力之间只有 `dsh<Cap>` 服务契约；单装能力包可用，装壳后自动合并，任何一层都不改 DSH 源码。
 
 1. **一能力一包。** 包名 `@zlink-cloudtech/dsh-<cap>`（沿用现有 scope，改名须全仓统一），
    cordis 插件 id 为 `<cap>`；配套命名全部对齐：
@@ -55,13 +140,14 @@ scripts/             sync-shared.mjs 等仓库脚本
    - locale 命名空间：`dsh-<cap>`，`locale/zh.json` 与 `locale/en.json` 成对
 2. **能力包之间禁止互相 import。** 包括 `src/**`、`lib/**` 与深路径导出。复用只有两条路：
    编译期走公共包，运行期走 cordis service 契约。
-3. **服务契约 import-free。** 每个包用一份独立的 `src/service.ts` 发布契约；消费方
-   **同形重述**类型，按服务名 `inject`，不得 import 发布方的源码。契约只交出公开字段，
-   凭据、私钥路径、kubeconfig 原文、`proxyCommand` 原文等永不出现；给投影加字段等于改契约，
-   同批更新测试断言。新能力先进引擎，再由服务面薄转发，不在服务面复制逻辑或加消费方特例。
+3. **服务契约 import-free。** 每个包用一份独立的服务契约发布，契约文件不 import 任何
+   实现；消费方**同形重述**类型，按服务名 `inject`，不得 import 发布方的源码。契约只
+   交出公开字段，凭据、私钥路径、kubeconfig 原文、`proxyCommand` 原文等永不出现；给
+   投影加字段等于改契约，同批更新测试断言。新能力先进引擎，再由服务面薄转发，不在
+   服务面复制逻辑或加消费方特例。
 4. **双半区插件。** host 半区 `exports "."` 跑在 DSH 宿主进程（引擎、路由、工具、服务面），
-   client 半区 `exports "./client"` 跑在 Web GUI（面板、locale、设置绑定）。`package.json`
-   的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，以 profile bundle 层挂载，不改 DSH 源码。
+   client 半区 `exports "./client"` 跑在 Web GUI（面板、locale、设置绑定）。清单里的
+   `dsh.bundle.patch` 指向本包 patch，以 profile bundle 层挂载，不改 DSH 源码。
    client 半区只导出 cordis 装载所需的值与类型；UI 注册失败只降级并 `console.warn`，
    绝不 throw 拖垮整个 GUI 启动。
 5. **生命周期统一走 `sync()`。** 总开关、路由、工具、系统提示词段、服务面在同一处按配置
@@ -74,63 +160,38 @@ scripts/             sync-shared.mjs 等仓库脚本
 
 ## 新增一个远端能力包
 
-按 dsh-ssh 的形状搭骨架，逐项确认：
+新包照抄 `packages/dsh-ssh/` 的骨架；动手前先按「Notes」写 PRD 与 plan，再逐项确认：
 
-- `package.json`：`type: module`、`engines.node`、`dsh.engines.dsh`、`dsh.bundle.patch`、
-  `dsh.client.inject` / `platform`、`main` / `types`、`exports`（`.`、`./client`、`./src/*`、
-  locale、`package.json`）、`files`；公共包用 `workspace:^` 引用。
-- `cordis.patch.yml`：`insert` 一行 `id: <cap>` + `name: '@zlink-cloudtech/dsh-<cap>'`。
-- `src/index.ts`：`name` / `inject` / `Config` / `apply`（用 `mountOnce` 防重复挂载）/
-  `sync()` / 服务发布；不把挂载时机散落到模块顶层。
-- `src/engine/`：领域逻辑，不 import HTTP、React 或 DSH 客户端包；可单测。
-- `src/store.ts`：用户数据读写，路径只来自 `DSH_HOME`，权限与原子写照 dsh-ssh。
-- `src/routes.ts`：`/api/dsh-<cap>/*`；每个入口先做准入（host `connection` 决策，缺失或
-  拒绝时回退**严格 loopback**，转发头本身不放行）；确需 WebSocket 时再注册 upgrade，
-  并把会话表随路由注销一并 dispose。
-- `src/tools.ts` + `src/tool-surface.ts`：Agent 工具与提示词段。工具名 `<cap>_*`，描述写清
-  读/写、影响范围与确认要求；工具只能操作用户在 GUI 里配置过的对象。
-- `src/client/`：优先向 `remoteShell` 贡献一级标签页（壳缺席时回退注册自己的
-  `sidebar.panellist` 行 + keyed `main` 页 + `ctx.layout.selectPanel`）；选中态等
-  跨挂载状态放 `panel/controller.ts`；文案进 `locales.ts` 与 `locale/*.json`。
-- `tests/`：vitest。至少覆盖 store、engine、工具投影、服务面字段、路由准入/loopback 围栏；
-  client 组件用 `.tsx` + jsdom。服务面"不含机密"要有逐字段断言。
-- `README.md` + `README.zh.md` + `README.i18n.yaml`、`icon.svg`、`LICENSE`、包级
-  `AGENTS.md`（写该包特有的安全模型与已知限制）。
-- 若消费 `shared/host/**` 或 `shared/client/telemetry.ts`，把该包的生成副本路径加进
-  `scripts/sync-shared.mjs` 的 `MANIFEST`，再跑 `pnpm sync-shared`。
-
-## Kubernetes 能力（dsh-kube）
-
-- **kubeconfig 是唯一配置来源。** 只登记路径（可多条，文件或目录），context 是操作单位，
-  等价于 SSH 的主机别名；不复制、不合并、不新建 context，也不在插件目录另存凭据。
-- **只写 `current-context`，且必须保真。** 切换 context 只能替换顶层那一行（保留注释、
-  CRLF、其余字节），先做快照校验与备份，临时文件经 kubectl 双校验后原子替换，再回读合并
-  视图；失败立即用备份回写。不要用 `kubectl config use-context` 写文件（它会整文件重写，
-  丢注释与未知字段）。
-- **写入落点是合并列表第一个存在的文件**（kubectl 的读与写都以它为准，已实测）。
-- **只投影公开字段。** 集群、context、user 名称与当前 context 可以给模型和服务面；token、
-  client-key、client-cert、exec 插件参数、kubeconfig 原文与路径一律不交给模型、日志、
-  `dshKube` 服务面或工具输出。测试逐字段钉住这条。
-- **MVP 不连集群。** 读 context 与切换 context 都走 `kubectl config`，不访问 API Server、
-  不触发 exec 认证插件；资源浏览 / 日志 / exec / apply manifest 均未排期。
-- Agent 工具固定为只读的 `kube_list_contexts`；不提供切换工具，切换 context 改变用户全局
-  环境，必须由人在 GUI 确认。
+1. **命名对齐。** 包名 `@zlink-cloudtech/dsh-<cap>`、插件 id `<cap>`、路由
+   `/api/dsh-<cap>/*`、工具 `<cap>_*`、服务 `dsh<Cap>`、数据 `$DSH_HOME/dsh-<cap>.json`、
+   locale 命名空间 `dsh-<cap>`，一次对齐不另起名字。
+2. **双半区。** host 半区跑宿主进程，client 半区跑 Web GUI；`dsh.bundle.patch` 指向本包
+   patch，以 profile bundle 层挂载。
+3. **单一生命周期。** 插件入口用 `apply` + `mountOnce`，总开关、路由、工具、提示词段与
+   服务发布都收在 `sync()` 里。
+4. **分层职责。** engine 只放领域逻辑、不碰 HTTP 与 React；store 只读写 `DSH_HOME` 下的
+   私有文件；routes 每个入口先准入、缺失或拒绝时回退严格 loopback；tools 只操作 GUI 里
+   配置过的对象；client 先注册自带入口，再向 `remoteShell` 贡献页面，失败只降级。
+5. **测试与交付物。** 覆盖 store、engine、工具投影、服务面无机密字段、路由准入；双语
+   README + i18n 清单、icon、LICENSE、包级 `AGENTS.md` 一并交付。
+6. **共享设施。** 消费 `shared/**` 时把生成副本路径加进 `scripts/sync-shared.mjs` 的
+   `MANIFEST`，再跑 `pnpm sync-shared`。
 
 ## 安全纪律（全仓适用）
 
 - 凭据只存在用户主目录的 0600 私有文件；按 ssh-skill 的同一信任模型明文保存，不为"脱敏"
   而加密，也不把该路径写进日志、对话或错误信息。表单里"编辑时留空即保留旧值"只用于真正
-  的 secret 字段，地址串、agent 路径、kubeconfig 路径不是 secret，照常提交。
+  的 secret 字段，地址串、路径等非凭据字段不是 secret，照常提交。
 - 网络面先准入后处理：host `connection` 决策可用则采用，缺失或拒绝回退严格 loopback；
   本地监听只绑 `127.0.0.1`。远程访问靠宿主自身的 `--trusted-host` 配置，不靠转发头。
-- 以宿主权限执行/读写的操作（上传下载、ProxyCommand、kubeconfig 写入、本地路径读写）要在
-  README 与工具描述里写明；命令输出原样返回，可能带回远端密钥，Agent 使用前先确认。
-- Agent 不能创建或修改主机 / context / 凭据；对象未配置时先引导用户去 GUI，不得臆造。
-- 删除对象或修改连接字段（host/port/user/auth/proxyJump/proxyCommand/forwardAgent、
-  kubeconfig 路径）要立即关闭相关池化连接、隧道与活动会话、失效 kube 缓存；后续操作按新
-  配置重连，绝不复用旧凭据建立的连接。
-- 不静默降级：转发 agent 解析不到就报错掉线；关闭终端标签未获确认就保留标签并回报错误；
-  kube 认证失败就原样抛出。宁可失败，不可假装成功。
+- 凡以宿主进程权限读写本机文件或派生进程的能力（上传下载、代理命令、凭据文件写入、任意
+  本地路径），要在 README 与工具描述里写明影响范围；命令输出原样返回，可能带回远端密钥，
+  Agent 使用前先确认。
+- Agent 不能创建或修改远端对象与凭据；对象未配置时先引导用户去 GUI，不得臆造。
+- 删除对象或修改连接型字段后，要立即关闭相关池化连接、隧道与活动会话并失效缓存；后续
+  操作按新配置重连，绝不复用旧凭据建立的连接。
+- 不静默降级：依赖解析不到、认证失败或结果未获确认时报错并保留现状，不得降级成「看起来
+  成功」。宁可失败，不可假装成功。
 
 ## 构建与验证
 
@@ -142,8 +203,8 @@ pnpm -r build
 pnpm sync-shared:check   # 生成副本是否与 shared/ 一致
 ```
 
-- 包内单跑：`pnpm --filter @zlink-cloudtech/dsh-ssh test`（store + 引擎单测，内嵌 ssh2
-  Server + 真实 sshd）、`pnpm --filter @zlink-cloudtech/dsh-ssh build`。
+- 单包跑：`pnpm --filter @zlink-cloudtech/dsh-<cap> <task>`（`test` / `typecheck` /
+  `build`）；各包的具体命令与用例说明以该包 `AGENTS.md` 为准。
 - TypeScript ESM，Node `^24.22.3 || >=26.13.1`，pnpm `12.23.0`；类型用 `tsgo --noEmit`
   与 `tsc -b` 产出，运行产物用 `tsdown` 产出双半区（`lib/index.js` + `lib/client.js`）。
 - 根 `devDependencies` 里的 `tsdown`、`lightningcss` 是 `shared/tsdown.client.ts` 的
@@ -168,6 +229,9 @@ pnpm sync-shared:check   # 生成副本是否与 shared/ 一致
   `sync-shared:check` 判为漂移。
 - 行为或契约变更要同批改：包级 `AGENTS.md`、README（含"已知限制"）、提示词文本、
   locale 字典、服务面测试。只改代码不改文档视为未完成。
+- 包内细则只写进该包 `AGENTS.md`，不回流本文件；本文件只沉淀跨包规则。
+- 新需求先按「Notes」把 PRD 与 plan 写进 `.agents/notes/feat/<日期>/`，交付时回填状态；
+  notes 不替代本文件与 README，长期规则要提炼到这两个面。
 - 跨包改动先在 `dsh-remote-core` 或服务契约层落地，再让各能力包消费；不要在两个包里各抄
   一份存储、准入或输出格式化代码。
 - 本文件描述仓库级约定；包内更具体的约定写进各包 `AGENTS.md`，冲突时以更具体者为准。
