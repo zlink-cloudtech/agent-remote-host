@@ -45,12 +45,12 @@
     }
   },
   "scripts": {
-    "build": "tsc -b tsconfig.build.json && tsdown",
+    "build": "node ../../scripts/sync-shared.mjs && tsc -b tsconfig.build.json && tsdown",
     "bundle": "tsdown",
-    "watch": "tsdown --watch",
-    "typecheck": "tsgo --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "watch": "node ../../scripts/sync-shared.mjs && tsdown --watch",
+    "typecheck": "node ../../scripts/sync-shared.mjs && tsgo --noEmit",
+    "test": "node ../../scripts/sync-shared.mjs && vitest run",
+    "test:watch": "node ../../scripts/sync-shared.mjs && vitest"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.20.0-alpha.2"

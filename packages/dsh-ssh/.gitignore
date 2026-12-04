@@ -1,2 +1,13 @@
 node_modules/
 lib/
+
+# Generated copies of shared/** (scripts/sync-shared.mjs). Rebuilt by
+# `pnpm build` (or `pnpm sync-shared`); never commit these files.
+/src/dsh-home.ts
+/src/tool-surface.ts
+/src/mount-once.ts
+/src/connection-trust.ts
+/src/loopback.ts
+/src/http.ts
+/src/client/telemetry.ts
+/src/client/contract.ts

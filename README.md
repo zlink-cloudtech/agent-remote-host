@@ -4,7 +4,8 @@
 Web GUI 面板与 Agent 工具共用的 SSH / Kubernetes 操作面。
 
 每个远端能力是一个独立、可单独安装的 cordis 插件包；跨包复用的 Host 设施集中在
-`shared/`，由 `scripts/sync-shared.mjs` 同步为各包内的生成副本。
+`shared/`，由 `scripts/sync-shared.mjs` 生成到各包内（生成副本不入库，构建前自动
+重建）。
 
 ## 能力包
 
@@ -45,9 +46,13 @@ pnpm install
 pnpm -r typecheck
 pnpm -r test
 pnpm -r build
-pnpm sync-shared:check   # 校验各包内的生成副本与 shared/ 一致
+pnpm sync-shared:check   # 校验生成副本与 shared/ 一致，且均被 .gitignore 忽略
 pnpm version:check       # 校验各包版本与根 VERSION 一致
 ```
+
+`shared/**` 是唯一事实源：各包 `src/` 下的生成副本被 .gitignore 忽略，`build` /
+`typecheck` / `test` 入口会先按包重建，干净 clone 无需手工准备；改共享逻辑只改
+`shared/`，然后重跑 `pnpm build`（或 `pnpm sync-shared`）。
 
 真实 sshd 的 SFTP 测试会启动 `/usr/sbin/sshd`；在 DSH 沙箱内跑测试时，macOS 的
 sshd 沙箱初始化会被拒绝（`sandbox_init: Operation not permitted`），这类测试需要

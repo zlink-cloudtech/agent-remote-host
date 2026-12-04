@@ -26,7 +26,7 @@ shared/               Host 侧共享源码 + client 构建预设（唯一事实�
   vitest-client-aliases.ts  client 单测的模块别名
   web-platform.ts     平台模块表（shell 注入的 require 白名单）
 scripts/
-  sync-shared.mjs     shared/ → 各包生成副本的同步与 --check 漂移校验
+  sync-shared.mjs     shared/ → 各包生成副本的生成（不入库）与 --check 一致性/忽略审计
   version.mjs         版本单一源：check 校验 VERSION 与各 package.json 一致，
                       release 递增、改写版本文件、提交并打 tag
 ```
@@ -48,9 +48,11 @@ scripts/
 - `shared/` 已从 dsh-web 迁入。各包内的 `dsh-home.ts`、`http.ts`、`loopback.ts`、
   `connection-trust.ts`、`mount-once.ts`、`tool-surface.ts`、`client/telemetry.ts` 与
   `client/contract.ts` 都是**生成副本**（文件头标注 "Do not edit this copy"），由
-  `scripts/sync-shared.mjs` 按 `MANIFEST` 从 `shared/` 同步。改共享逻辑只改 `shared/`，
-  再跑 `pnpm sync-shared` 提交生成副本；`pnpm sync-shared:check` 校验漂移。新增消费方时
-  把目标路径加进 `MANIFEST`。
+  `scripts/sync-shared.mjs` 按 `MANIFEST` 从 `shared/` 生成。副本**不入库**：每个包的
+  `.gitignore` 已逐条忽略，`build` / `typecheck` / `test` 入口都会先按包重新生成
+  （包目录下只写本包副本，写入用 tmp+rename，避免并行构建互相踩）。改共享逻辑只改
+  `shared/`；`pnpm sync-shared:check` 校验副本与源一致、且每个目标都被 git 忽略。
+  新增消费方时把目标路径加进 `MANIFEST`，并在该包 `.gitignore` 补同一路径。
 - `dsh-remote-panel` 是唯一持有侧边栏入口的包：能力包先注册自己的入口，`remoteShell`
   出现后撤下并改为贡献一级标签页，壳卸载后各自恢复（见该包 `AGENTS.md`）。
 - `packages/dsh-kube/` 已实现 context 级管理，细则见 `packages/dsh-kube/AGENTS.md`。
@@ -179,7 +181,7 @@ notes。
 5. **测试与交付物。** 覆盖 store、engine、工具投影、服务面无机密字段、路由准入；双语
    README + i18n 清单、icon、LICENSE、包级 `AGENTS.md` 一并交付。
 6. **共享设施。** 消费 `shared/**` 时把生成副本路径加进 `scripts/sync-shared.mjs` 的
-   `MANIFEST`，再跑 `pnpm sync-shared`。
+   `MANIFEST`，并在该包 `.gitignore` 补同一路径；副本不入库，由 `build` 前自动生成。
 
 ## 安全纪律（全仓适用）
 
@@ -204,10 +206,12 @@ pnpm install
 pnpm -r typecheck
 pnpm -r test
 pnpm -r build
-pnpm sync-shared:check   # 生成副本是否与 shared/ 一致
+pnpm sync-shared:check   # 副本与 shared/ 一致，且均被 git 忽略
 pnpm version:check       # 各包版本是否与根 VERSION 一致
 ```
 
+- 生成副本不入库：`pnpm -r build/typecheck/test` 与各包 `pnpm --filter ... <task>` 都会
+  先跑 `scripts/sync-shared.mjs`（在包目录下只同步本包），干净 clone 无需手工准备。
 - 单包跑：`pnpm --filter @zlink-cloudtech/dsh-<cap> <task>`（`test` / `typecheck` /
   `build`）；各包的具体命令与用例说明以该包 `AGENTS.md` 为准。
 - TypeScript ESM，Node `^24.22.3 || >=26.13.1`，pnpm `12.23.0`；类型用 `tsgo --noEmit`
@@ -229,14 +233,15 @@ pnpm version:check       # 各包版本是否与根 VERSION 一致
   手改单个 `package.json` 会让 `pnpm version:check` 失败。
 - 改了 client 半区要在运行中的 Web GUI（`http://127.0.0.1:3080`）刷新验证；只有同时在
   DSH checkout 里跑 `pnpm run dev:web` 时 client 插件才会热更新，其余情况需重新构建。
-- 提交前 `test` / `typecheck` / `build` / `sync-shared:check` / `version:check` 全绿；不要提交
-  `node_modules`、`lib/` 构建产物或本地数据文件（根与各包的 `.gitignore` 已覆盖）。
+- 提交前 `test` / `typecheck` / `build` / `sync-shared:check` / `version:check` 全绿；不要
+  提交 `node_modules`、`lib/` 构建产物、生成副本或本地数据文件（根与各包的 `.gitignore`
+  已覆盖）。
 
 ## 文档与协作
 
 - 双语 README 成对维护，编辑任一侧后同步另一侧并更新 `README.i18n.yaml` 的 blob 哈希。
-- 改 `shared/**` 后跑 `pnpm sync-shared` 并把生成副本一起提交；只改生成副本会被
-  `sync-shared:check` 判为漂移。
+- 改 `shared/**` 后重跑 `build`（或 `pnpm sync-shared`）重新生成副本；副本已被
+  `.gitignore` 忽略，不要提交也不要手改；`sync-shared:check` 会同时校验内容与忽略覆盖。
 - 行为或契约变更要同批改：包级 `AGENTS.md`、README（含"已知限制"）、提示词文本、
   locale 字典、服务面测试。只改代码不改文档视为未完成。
 - 包内细则只写进该包 `AGENTS.md`，不回流本文件；本文件只沉淀跨包规则。

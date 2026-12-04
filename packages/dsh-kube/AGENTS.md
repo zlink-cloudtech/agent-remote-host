@@ -43,7 +43,8 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
 ## 运行面
 
 - `/api/dsh-kube/*` 先采用宿主 `connection` 决策，缺失或拒绝时回退严格 loopback
-  （复用 `src/connection-trust.ts` / `src/loopback.ts` 生成副本）；转发头本身不放行。
+  （复用 `shared/` 生成的 `src/connection-trust.ts` / `src/loopback.ts` 副本，副本不入库）；
+  转发头本身不放行。
 - 命令一律 argv 数组 + `spawn`，绝不拼 shell；kubectl 路径来自配置，默认 `kubectl`。
 - 同集群写入串行，读并发上限 4；默认超时 10s（`commandTimeoutMs`）。
 - 目录扫描只收 kubeconfig 扩展名并按字典序，避免目录里的 README 让 kubectl 整体解析失败。
@@ -53,8 +54,8 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
 
 - 通过客户端服务 `remoteShell` 向 `dsh-remote-panel` 贡献 `kube` 标签（order 20）；
   壳缺席时回退注册自己的侧边栏入口（id `kube`、order 50）。
-- 契约只用 `src/client/contract.ts` 的生成副本（源在 `shared/client/remote-panel-contract.ts`），
-  不 import 壳或其它能力包。
+ 契约只用 `src/client/contract.ts` 的生成副本（源在 `shared/client/remote-panel-contract.ts`；
+  副本不入库、由 build 前重建，不要手改或提交），不 import 壳或其它能力包。
 - 选中集群 / context 等视图状态放在 `src/client/panel/controller.ts`：布局只在面板选中时挂载页面。
 - 409 `E_STALE_FILE` 必须提示「文件已被外部修改」并刷新，不得自动重试写入。
 
@@ -75,3 +76,6 @@ pnpm --filter @zlink-cloudtech/dsh-kube typecheck
 pnpm --filter @zlink-cloudtech/dsh-kube build
 pnpm sync-shared:check
 ```
+
+`src/` 下的生成副本被本包 `.gitignore` 忽略，由脚本在每条命令前重建；`pnpm sync-shared:check`
+同时校验内容一致与忽略覆盖。

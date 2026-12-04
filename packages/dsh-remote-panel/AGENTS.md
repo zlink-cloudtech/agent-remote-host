@@ -8,8 +8,8 @@
 - **零能力依赖**：本包不 import `dsh-ssh` / `dsh-kube` 或任何其它能力包；能力通过客户端
   cordis 服务 `remoteShell` 把自己的页面贡献进来。
 - **契约只有一份源**：`shared/client/remote-panel-contract.ts`，由 `scripts/sync-shared.mjs`
-  生成到壳与各能力包的 `src/client/contract.ts`。改契约先改 `shared/` 再 `pnpm sync-shared`，
-  不要手改生成副本。
+  生成到壳与各能力包的 `src/client/contract.ts`（生成副本不入库，build / typecheck / test
+  前自动重建）。改契约只改 `shared/`，再重跑 `pnpm build`，不要手改或提交副本。
 - **不接管中栏 DOM**：行与页面都走官方槽位 `sidebar.panellist` 与 keyed `main`（id/key 均为
   `remote`），行盒、标签、高亮、折叠轨道归 shell。
 - **失败只降级**：注册或渲染失败记 `console.warn`，绝不 throw 拖垮 GUI 启动。
