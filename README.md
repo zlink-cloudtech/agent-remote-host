@@ -19,14 +19,29 @@ Web GUI 面板与 Agent 工具共用的 SSH / Kubernetes 操作面。
 版本以根目录 [VERSION](./VERSION) 为唯一来源，根 `package.json` 与各包 `package.json`
 必须与它一致，由 `pnpm version:check` 校验。
 
-安装（以 SSH 为例）：
+## 一次安装（推荐）
+
+聚合包 [`@zlink-cloudtech/dsh-remote`](packages/dsh-remote) 用一条命令装齐壳与全部能力
+（它自己只有一份 patch 与三个 `dependencies`，没有运行时逻辑）：
+
+```sh
+pnpm install && pnpm -r build          # link: 只建符号链接，前置准备必须先做
+dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+```
+
+安装后重启 `dsh web`：侧边栏是统一的「远程」入口，一级标签 `SSH` / `K8s` 可用；卸载用
+`dsh plugin --profile web remove @zlink-cloudtech/dsh-remote`，三行与入口一起撤走。
+
+## 单独安装（可选）
+
+每个能力包仍可独立安装，与聚合包则可共存：两条安装插入的 row id 不同（聚合行带
+`remote-*` 命名空间），同名包由单实例守卫保证只挂一份。
 
 ```sh
 dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
 ```
 
-安装后重启 `dsh web`：装了 `dsh-remote-panel` 时侧边栏是统一的「远程」入口，一级标签
-`SSH` / `K8s` 由能力包提供；只装能力包时它回退到自己原来的入口。
+只装能力包时它保留自己的侧边栏入口；装了 `dsh-remote-panel` 后自动合并到「远程」入口下。
 
 ## 仓库结构
 
@@ -35,6 +50,7 @@ packages/            每个远端能力一个包
   dsh-remote-panel/  远程 UI 壳（入口 + 一级标签，client 为主）
   dsh-ssh/           SSH 能力包（host / client 双半区）
   dsh-kube/          Kubernetes context 管理（host / client 双半区）
+  dsh-remote/        分发聚合 bundle（一个 patch + 三个依赖，无运行时逻辑）
 shared/              Host 侧共享源码与 client 构建预设（唯一事实源）
 scripts/             sync-shared.mjs 等仓库脚本
 ```
@@ -48,6 +64,7 @@ pnpm -r test
 pnpm -r build
 pnpm sync-shared:check   # 校验生成副本与 shared/ 一致，且均被 .gitignore 忽略
 pnpm version:check       # 校验各包版本与根 VERSION 一致
+pnpm check:bundle        # 校验聚合 bundle 的依赖 / row id / engines 对齐
 ```
 
 `shared/**` 是唯一事实源：各包 `src/` 下的生成副本被 .gitignore 忽略，`build` /

@@ -70,12 +70,21 @@ kubectl, and atomically replaces the file — the rest of the file stays byte-id
 
 ## Install
 
+Part of the remote family. Install the aggregate bundle to get the shell and both capabilities at
+once, or this package alone:
+
 ```sh
+### Aggregate (recommended): shell + SSH + K8s in one install
+pnpm install && pnpm -r build
+dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+
+### This package alone
 dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
 ```
 
 Restart `dsh web`; the `K8s` tab appears in the remote panel. Install
-`@zlink-cloudtech/dsh-remote-panel` as well to share the SSH panel entry.
+`@zlink-cloudtech/dsh-remote-panel` as well to share the SSH panel entry. The aggregate and a
+standalone install may coexist: distinct row ids, one live mount per package.
 
 ## Development
 

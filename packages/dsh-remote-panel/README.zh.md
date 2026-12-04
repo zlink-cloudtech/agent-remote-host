@@ -52,9 +52,19 @@ ctx.inject(['remoteShell'], scope => {
 
 ## 安装
 
+属于远程能力家族。推荐安装聚合包，一次装上本壳与两个能力；也可以单独安装本包：
+
 ```sh
+### 聚合包（推荐）：壳 + SSH + K8s 一次装齐
+pnpm install && pnpm -r build
+dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+
+### 只装本包
 dsh plugin --profile web add link:$(pwd)/packages/dsh-remote-panel
 ```
+
+两种安装可以共存：聚合包插入带命名空间的 row id（`remote-*`），单实例守卫保证每个包只挂
+一份。
 
 ## 开发
 

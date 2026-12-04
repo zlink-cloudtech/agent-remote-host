@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote operations",
+    "description": "The remote shell with its SSH and Kubernetes capabilities in one install."
+  }
+}

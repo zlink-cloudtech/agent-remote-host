@@ -1,0 +1,41 @@
+{
+  "name": "@zlink-cloudtech/dsh-remote",
+  "version": "0.5.0",
+  "description": "One install for the remote shell and its SSH and Kubernetes capabilities: a distribution bundle that mounts @zlink-cloudtech/dsh-remote-panel, dsh-ssh and dsh-kube together. It has no runtime logic of its own — the patch and the dependencies are the whole package.",
+  "icon": "icon.svg",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.3-alpha.3"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@zlink-cloudtech/dsh-remote-panel": "workspace:^",
+    "@zlink-cloudtech/dsh-ssh": "workspace:^",
+    "@zlink-cloudtech/dsh-kube": "workspace:^"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT"
+}

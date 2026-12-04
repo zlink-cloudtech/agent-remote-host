@@ -61,21 +61,23 @@ The service is published only while the master switch is on, and it is withdrawn
 
 ## Install
 
-Install the family aggregate package `@zlink-cloudtech/dsh-web-all` (all plugins and skins in one) or this plugin alone:
+Part of the remote family. Install the aggregate bundle `@zlink-cloudtech/dsh-remote` (the shell
+plus SSH and Kubernetes in one), or this plugin alone:
 
 ```sh
-### From npm (recommended)
+### Aggregate (recommended): shell + SSH + K8s in one install
+pnpm install && pnpm -r build
+dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+
+### From npm
 dsh plugin --profile web add @zlink-cloudtech/dsh-ssh@latest
 
 ### From the repository (development)
-git clone https://github.com/zhu1090093659/dsh-web.git
-cd dsh-web
 pnpm install && pnpm -r build
 dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
-
 ```
 
-After installing, **restart `dsh web`**. Installed together with `@zlink-cloudtech/dsh-remote-panel`, this panel becomes the `SSH` tab of the shared **Remote** sidebar entry; installed alone it keeps its own "SSH" sidebar entry. The plugin description is injected into the Agent prompt automatically.
+After installing, **restart `dsh web`**. Installed together with `@zlink-cloudtech/dsh-remote-panel`, this panel becomes the `SSH` tab of the shared **Remote** sidebar entry; installed alone it keeps its own "SSH" sidebar entry. The aggregate and a standalone install may coexist: distinct row ids, one live mount per package. The plugin description is injected into the Agent prompt automatically.
 
 ## Configuration
 

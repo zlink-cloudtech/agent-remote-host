@@ -56,9 +56,20 @@ the shell merges them into one entry. Unloading the shell restores each capabili
 
 ## Install
 
+Part of the remote family. Install the aggregate bundle to get this shell and both capabilities
+at once, or this package alone:
+
 ```sh
+### Aggregate (recommended): shell + SSH + K8s in one install
+pnpm install && pnpm -r build
+dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+
+### This package alone
 dsh plugin --profile web add link:$(pwd)/packages/dsh-remote-panel
 ```
+
+The two installs may coexist: the aggregate inserts namespaced row ids (`remote-*`) and a
+single-instance guard keeps one live mount per package.
 
 ## Development
 

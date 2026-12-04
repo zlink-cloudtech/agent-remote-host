@@ -61,21 +61,23 @@
 
 ## 安装
 
-推荐直接安装全家桶聚合包 `@zlink-cloudtech/dsh-web-all`（一个包装齐全部功能插件与皮肤），或单独安装本插件：
+属于远程能力家族。推荐安装聚合包 `@zlink-cloudtech/dsh-remote`（壳 + SSH + Kubernetes 一次
+装齐），也可以单独安装本插件：
 
 ```sh
-### 从 npm 安装（推荐）
+### 聚合包（推荐）：壳 + SSH + K8s 一次装齐
+pnpm install && pnpm -r build
+dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+
+### 从 npm 安装
 dsh plugin --profile web add @zlink-cloudtech/dsh-ssh@latest
 
 ### 从仓库安装（开发调试）
-git clone https://github.com/zhu1090093659/dsh-web.git
-cd dsh-web
 pnpm install && pnpm -r build
 dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
-
 ```
 
-安装后**重启 `dsh web`**。与 `@zlink-cloudtech/dsh-remote-panel` 一起安装时，本面板成为共享「远程」入口下的 `SSH` 一级标签；单独安装时仍保留自带的「SSH」侧边栏入口。Agent 提示词中自动出现插件说明。
+安装后**重启 `dsh web`**。与 `@zlink-cloudtech/dsh-remote-panel` 一起安装时，本面板成为共享「远程」入口下的 `SSH` 一级标签；单独安装时仍保留自带的「SSH」侧边栏入口。聚合包与单装可以共存：row id 不同，每个包只挂一份实例。Agent 提示词中自动出现插件说明。
 
 ## 配置
 
