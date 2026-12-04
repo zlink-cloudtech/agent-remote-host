@@ -1,6 +1,6 @@
 {
   "name": "dsh-remote",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Remote operations for DeepSeek Harness (DSH): independent capability plugins (SSH, Kubernetes) with shared Host plumbing.",
@@ -10,10 +10,13 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && pnpm test:scripts",
+    "test:scripts": "node --test scripts/version.test.mjs",
     "typecheck": "pnpm -r typecheck",
     "sync-shared": "node scripts/sync-shared.mjs",
-    "sync-shared:check": "node scripts/sync-shared.mjs --check"
+    "sync-shared:check": "node scripts/sync-shared.mjs --check",
+    "version:check": "node scripts/version.mjs check",
+    "version:release": "node scripts/version.mjs release"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-error": "^0.2.3-alpha.3",

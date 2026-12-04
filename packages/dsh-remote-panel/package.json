@@ -1,7 +1,7 @@
 {
   "name": "@zlink-cloudtech/dsh-remote-panel",
   "description": "Remote operations shell for the dsh web GUI: one sidebar entry and a first-level SSH | K8s tab bar that capability plugins contribute their pages to (cordis client service `remoteShell`). Host half is a no-op, so capability packages stay independent.",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "icon": "icon.svg",
   "type": "module",
   "packageManager": "pnpm@12.23.0",

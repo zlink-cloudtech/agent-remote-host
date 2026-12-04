@@ -10,10 +10,13 @@ Web GUI 面板与 Agent 工具共用的 SSH / Kubernetes 操作面。
 
 | 包 | 能力 | 状态 |
 | --- | --- | --- |
-| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh-remote-panel) | 远程 UI 壳：唯一侧边栏入口 + 一级标签 SSH \| K8s，能力包通过客户端服务 `remoteShell` 贡献页面 | 已实现（0.1.0） |
-| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | 主机管理、持久 SSH 连接池、Web 终端、SFTP 传输、端口转发、集群执行，以及 `ssh_*` Agent 工具 | 已实现（0.5.0） |
-| [`@zlink-cloudtech/dsh-kube`](packages/dsh-kube) | kubeconfig context 管理：集群登记、当前 `use-context`、保真切换（备份 + 回读校验 + 撤销），`kube_list_contexts`（只读） | 已实现（0.1.0） |
+| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh-remote-panel) | 远程 UI 壳：唯一侧边栏入口 + 一级标签 SSH \| K8s，能力包通过客户端服务 `remoteShell` 贡献页面 | 已实现 |
+| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | 主机管理、持久 SSH 连接池、Web 终端、SFTP 传输、端口转发、集群执行，以及 `ssh_*` Agent 工具 | 已实现 |
+| [`@zlink-cloudtech/dsh-kube`](packages/dsh-kube) | kubeconfig context 管理：集群登记、当前 `use-context`、保真切换（备份 + 回读校验 + 撤销），`kube_list_contexts`（只读） | 已实现 |
 | `@zlink-cloudtech/dsh-remote-core` | 按需提取的公共包 | 尚未创建 |
+
+版本以根目录 [VERSION](./VERSION) 为唯一来源，根 `package.json` 与各包 `package.json`
+必须与它一致，由 `pnpm version:check` 校验。
 
 安装（以 SSH 为例）：
 
@@ -43,11 +46,30 @@ pnpm -r typecheck
 pnpm -r test
 pnpm -r build
 pnpm sync-shared:check   # 校验各包内的生成副本与 shared/ 一致
+pnpm version:check       # 校验各包版本与根 VERSION 一致
 ```
 
 真实 sshd 的 SFTP 测试会启动 `/usr/sbin/sshd`；在 DSH 沙箱内跑测试时，macOS 的
 sshd 沙箱初始化会被拒绝（`sandbox_init: Operation not permitted`），这类测试需要
 以宿主完整权限运行。
+
+## 版本与发布
+
+根目录 `VERSION` 是本仓库唯一的版本源：根 `package.json` 与每个
+`packages/*/package.json` 必须与它一致。脚本按 `packages/*` 自动发现，新增能力包无需登记。
+
+```sh
+pnpm version:check                     # 一致则退出 0，否则列出漂移文件
+pnpm version:release patch             # patch | minor | major
+pnpm version:release 1.2.3             # 直接指定目标版本（必须大于当前版本）
+pnpm version:release --dry-run patch   # 只打印计划，不写文件、不动 git
+pnpm version:release --no-git patch    # 只改版本文件，不提交、不打 tag
+```
+
+`version:release` 先复用同一套一致性校验（不一致直接失败，绝不自动修复），再改写
+`VERSION` 与所有 `package.json`，然后只提交这些版本文件（`chore: release vX.Y.Z`）
+并打 annotated tag `vX.Y.Z`。脚本**不 push**，也**不自动回滚**部分完成的步骤；
+`git push --follow-tags` 由人执行。
 
 ## 约定
 

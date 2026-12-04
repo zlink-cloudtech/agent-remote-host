@@ -27,13 +27,15 @@ shared/               Host 侧共享源码 + client 构建预设（唯一事实�
   web-platform.ts     平台模块表（shell 注入的 require 白名单）
 scripts/
   sync-shared.mjs     shared/ → 各包生成副本的同步与 --check 漂移校验
+  version.mjs         版本单一源：check 校验 VERSION 与各 package.json 一致，
+                      release 递增、改写版本文件、提交并打 tag
 ```
 
 每个包内部的文件布局与命令以该包 `AGENTS.md` 和源码为准；新包直接照抄
 `packages/dsh-ssh/` 的骨架，根文件不再罗列 `src/` 结构。
 
-根目录另有 `package.json`（workspace 根）、`pnpm-workspace.yaml`、`pnpm-lock.yaml`、
-`README.md`、`AGENTS.md`（本文件）、`LICENSE`。
+根目录另有 `VERSION`（唯一版本源）、`package.json`（workspace 根）、`pnpm-workspace.yaml`、
+`pnpm-lock.yaml`、`README.md`、`AGENTS.md`（本文件）、`LICENSE`。
 
 现状要点：
 
@@ -41,6 +43,8 @@ scripts/
   `packages/dsh-ssh/AGENTS.md` 写得最细，可作为新包的样板。
 - workspace 已建立：根 `package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml`，
   统一用 `pnpm -r` / `pnpm --filter`；根 README 是面向用户的仓库说明。
+- 版本单一源：根目录 `VERSION` 是唯一版本源，根与各包 `package.json` 必须与它一致，
+  `pnpm version:check` 校验，`pnpm version:release` 发布。
 - `shared/` 已从 dsh-web 迁入。各包内的 `dsh-home.ts`、`http.ts`、`loopback.ts`、
   `connection-trust.ts`、`mount-once.ts`、`tool-surface.ts`、`client/telemetry.ts` 与
   `client/contract.ts` 都是**生成副本**（文件头标注 "Do not edit this copy"），由
@@ -201,6 +205,7 @@ pnpm -r typecheck
 pnpm -r test
 pnpm -r build
 pnpm sync-shared:check   # 生成副本是否与 shared/ 一致
+pnpm version:check       # 各包版本是否与根 VERSION 一致
 ```
 
 - 单包跑：`pnpm --filter @zlink-cloudtech/dsh-<cap> <task>`（`test` / `typecheck` /
@@ -217,9 +222,14 @@ pnpm sync-shared:check   # 生成副本是否与 shared/ 一致
   `sandbox_init` 会被拒绝（`ECONNRESET`），这类用例要以宿主完整权限运行，不能据此判定
   代码回归。
 - 新依赖优先官方 `@deepseek-ai/*` SDK；引入第三方运行时依赖要在 PR/提交说明里写理由。
+- 版本唯一源是根目录 `VERSION`：根 `package.json` 与每个 `packages/*/package.json`
+  必须与它一致，脚本按 `packages/*` 自动发现，新增包无需登记。改版本走
+  `pnpm version:release <major|minor|patch|x.y.z>`：它复用同一套一致性校验（不一致直接
+  失败、不自动修复），只提交版本文件，打 annotated tag `vX.Y.Z`，不 push、不自动回滚。
+  手改单个 `package.json` 会让 `pnpm version:check` 失败。
 - 改了 client 半区要在运行中的 Web GUI（`http://127.0.0.1:3080`）刷新验证；只有同时在
   DSH checkout 里跑 `pnpm run dev:web` 时 client 插件才会热更新，其余情况需重新构建。
-- 提交前 `test` / `typecheck` / `build` / `sync-shared:check` 全绿；不要提交
+- 提交前 `test` / `typecheck` / `build` / `sync-shared:check` / `version:check` 全绿；不要提交
   `node_modules`、`lib/` 构建产物或本地数据文件（根与各包的 `.gitignore` 已覆盖）。
 
 ## 文档与协作
