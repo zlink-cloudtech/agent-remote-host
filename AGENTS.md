@@ -16,6 +16,7 @@ packages/
   dsh-ssh/            SSH 能力包：主机管理 / 终端 / SFTP / 端口转发 / 集群执行
   dsh-kube/           Kubernetes context 管理能力包（只切换 context，不连集群）
   dsh-remote-panel/   远程 UI 壳：唯一边栏入口 + 一级标签
+  dsh-remote/         分发聚合 bundle：一次安装挂载壳 + SSH + K8s（无运行时逻辑）
   dsh-remote-core/    按需提取的公共包（尚未创建）
 shared/               Host 侧共享源码 + client 构建预设（唯一事实源）
   host/               dsh-home / http / loopback / connection-trust / mount-once /
@@ -26,6 +27,7 @@ shared/               Host 侧共享源码 + client 构建预设（唯一事实�
   vitest-client-aliases.ts  client 单测的模块别名
   web-platform.ts     平台模块表（shell 注入的 require 白名单）
 scripts/
+  check-bundle.mjs    聚合 bundle 一致性守卫：依赖 / row id / engines 对齐
   sync-shared.mjs     shared/ → 各包生成副本的生成（不入库）与 --check 一致性/忽略审计
   version.mjs         版本单一源：check 校验 VERSION 与各 package.json 一致，
                       release 递增、改写版本文件、提交并打 tag
@@ -182,6 +184,9 @@ notes。
    README + i18n 清单、icon、LICENSE、包级 `AGENTS.md` 一并交付。
 6. **共享设施。** 消费 `shared/**` 时把生成副本路径加进 `scripts/sync-shared.mjs` 的
    `MANIFEST`，并在该包 `.gitignore` 补同一路径；副本不入库，由 `build` 前自动生成。
+7. **登记进聚合包。** 同批把新包写进 `packages/dsh-remote/package.json` 的 `dependencies`
+   与 `cordis.patch.yml`（row id 用 `remote-*` 命名空间，不复用本包自己的 row id），再跑
+   `pnpm check:bundle`；`dsh.engines.dsh` 与其他包保持一致。
 
 ## 安全纪律（全仓适用）
 
@@ -208,6 +213,7 @@ pnpm -r test
 pnpm -r build
 pnpm sync-shared:check   # 副本与 shared/ 一致，且均被 git 忽略
 pnpm version:check       # 各包版本是否与根 VERSION 一致
+pnpm check:bundle        # 聚合 bundle 的依赖 / row id / engines 是否对齐
 ```
 
 - 生成副本不入库：`pnpm -r build/typecheck/test` 与各包 `pnpm --filter ... <task>` 都会
@@ -227,15 +233,16 @@ pnpm version:check       # 各包版本是否与根 VERSION 一致
   代码回归。
 - 新依赖优先官方 `@deepseek-ai/*` SDK；引入第三方运行时依赖要在 PR/提交说明里写理由。
 - 版本唯一源是根目录 `VERSION`：根 `package.json` 与每个 `packages/*/package.json`
-  必须与它一致，脚本按 `packages/*` 自动发现，新增包无需登记。改版本走
+  必须与它一致，脚本按 `packages/*` 自动发现，新增包（含聚合包 `packages/dsh-remote`）
+  无需登记。改版本走
   `pnpm version:release <major|minor|patch|x.y.z>`：它复用同一套一致性校验（不一致直接
   失败、不自动修复），只提交版本文件，打 annotated tag `vX.Y.Z`，不 push、不自动回滚。
   手改单个 `package.json` 会让 `pnpm version:check` 失败。
 - 改了 client 半区要在运行中的 Web GUI（`http://127.0.0.1:3080`）刷新验证；只有同时在
   DSH checkout 里跑 `pnpm run dev:web` 时 client 插件才会热更新，其余情况需重新构建。
-- 提交前 `test` / `typecheck` / `build` / `sync-shared:check` / `version:check` 全绿；不要
-  提交 `node_modules`、`lib/` 构建产物、生成副本或本地数据文件（根与各包的 `.gitignore`
-  已覆盖）。
+- 提交前 `test` / `typecheck` / `build` / `sync-shared:check` / `version:check` / `check:bundle`
+  全绿；不要提交 `node_modules`、`lib/` 构建产物、生成副本或本地数据文件（根与各包的
+  `.gitignore` 已覆盖）。
 
 ## 文档与协作
 

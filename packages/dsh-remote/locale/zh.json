@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "远程运维",
+    "description": "一次安装包含远程壳与其 SSH、Kubernetes 能力。"
+  }
+}

@@ -1,0 +1,20 @@
+# dsh-remote distribution bundle: one install mounts the remote shell and every
+# capability it hosts. Rows are bound to the packages this bundle declares under
+# dependencies (app-boot bundle-plugin binding), so the bundle own copies load
+# even when the profile also holds the capability packages.
+#
+# Row ids are namespaced on purpose (remote-*): a standalone install of a
+# capability package inserts its own row id (remote-panel / ssh / kube), and a
+# patch layer appends rows without merging them by id. Distinct ids keep the two
+# installs from colliding on one row; mountOnce then keeps a single live mount
+# per package name.
+#
+# The ids below are a stable contract: profile patches address rows by id, so do
+# not rename them without a documented migration.
+- insert:
+    - id: remote-shell
+      name: '@zlink-cloudtech/dsh-remote-panel'
+    - id: remote-ssh
+      name: '@zlink-cloudtech/dsh-ssh'
+    - id: remote-kube
+      name: '@zlink-cloudtech/dsh-kube'

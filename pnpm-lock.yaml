@@ -271,6 +271,18 @@ importers:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
 
+  packages/dsh-remote:
+    dependencies:
+      '@zlink-cloudtech/dsh-kube':
+        specifier: workspace:^
+        version: link:../dsh-kube
+      '@zlink-cloudtech/dsh-remote-panel':
+        specifier: workspace:^
+        version: link:../dsh-remote-panel
+      '@zlink-cloudtech/dsh-ssh':
+        specifier: workspace:^
+        version: link:../dsh-ssh
+
   packages/dsh-remote-panel:
     devDependencies:
       '@deepseek-ai/cordis':

@@ -62,12 +62,20 @@ exec 认证插件。
 
 ## 安装
 
+属于远程能力家族。推荐安装聚合包，一次装上本壳与两个能力；也可以单独安装本包：
+
 ```sh
+### 聚合包（推荐）：壳 + SSH + K8s 一次装齐
+pnpm install && pnpm -r build
+dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+
+### 只装本包
 dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
 ```
 
 重启 `dsh web`，远程面板里出现 `K8s` 标签。同时安装
-`@zlink-cloudtech/dsh-remote-panel` 可与 SSH 共用同一个侧边栏入口。
+`@zlink-cloudtech/dsh-remote-panel` 可与 SSH 共用同一个侧边栏入口。聚合包与单装可以共存：
+row id 不同，每个包只挂一份实例。
 
 ## 开发
 
