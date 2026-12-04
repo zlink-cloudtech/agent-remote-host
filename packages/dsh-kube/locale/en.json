@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kubernetes",
+    "description": "Inspect and switch the active kubeconfig context"
+  }
+}

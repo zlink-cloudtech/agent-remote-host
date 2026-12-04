@@ -1,0 +1,461 @@
+/**
+ * The K8s page: a cluster column and the context detail of the selected one.
+ *
+ * Everything here is kubeconfig-level. The page reads the merged view through
+ * the Host (never the filesystem directly), lets the user select a context row
+ * and confirms one write: `current-context`. It never contacts a cluster, so
+ * the only failures it can surface are file- and kubectl-shaped ones.
+ *
+ * The selected cluster, the rows and the backup list live in the controller:
+ * the shell mounts this page only while its tab is active, so component state
+ * would drop them on every tab switch and re-read kubeconfig each time.
+ */
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ComponentType, ReactElement } from 'react'
+import type { KubeBackupInfo, KubeClusterSummary, KubeContextRow } from '../../protocol.ts'
+import { KubeApi, KubeApiError } from '../api.ts'
+import { errorMessage, tt } from '../locales.ts'
+import { ApplyDialog } from './ApplyDialog.tsx'
+import { ClusterDialog } from './ClusterDialog.tsx'
+import type { KubePanelController } from './controller.ts'
+import css from './panel.module.css'
+
+/** The panel page props. */
+export interface KubePanelProps {
+  /** The panel state owner (clusters, read data, selection, backups). */
+  controller: KubePanelController
+  /** The API client every read and write goes through. */
+  api: KubeApi
+}
+
+/** Which dialog is open, if any. */
+type PanelDialog =
+  | { kind: 'cluster'; editing?: KubeClusterSummary }
+  | { kind: 'apply'; target: KubeContextRow }
+  | { kind: 'restore'; backup: KubeBackupInfo }
+
+/** The status dot a cluster row shows. */
+type ClusterDot = 'ok' | 'error' | 'unknown'
+
+/**
+ * The dot kind of one cluster: read status when the Host reported one,
+ * 'unknown' before the first read.
+ * @param cluster - the cluster summary.
+ * @returns the dot state.
+ */
+function dotOf(cluster: KubeClusterSummary): ClusterDot {
+  if (cluster.status === undefined) return 'unknown'
+  return cluster.status.kind === 'ok' ? 'ok' : 'error'
+}
+
+/**
+ * The tooltip of one cluster's dot.
+ * @param cluster - the cluster summary.
+ * @returns a human-readable status.
+ */
+function dotTitleOf(cluster: KubeClusterSummary): string {
+  if (cluster.status === undefined) return tt('clusters.status.unknown')
+  return cluster.status.kind === 'ok' ? tt('clusters.status.ok') : cluster.status.message
+}
+
+/**
+ * Error text of a thrown value, preferring the stable wire code's own copy
+ * only when the route sent no readable message.
+ * @param cause - whatever the API client threw.
+ * @returns the message and the wire code, when any.
+ */
+function describeFailure(cause: unknown): { message: string; code?: KubeApiError['code'] } {
+  if (cause instanceof KubeApiError) return { message: cause.message, code: cause.code }
+  return { message: errorMessage(cause) }
+}
+
+/** The two-column Kubernetes context page. */
+export function KubePanel({ controller, api }: KubePanelProps) {
+  const snapshot = useSyncExternalStore(
+    useCallback(listener => controller.subscribe(listener), [controller]),
+    useCallback(() => controller.getSnapshot(), [controller]),
+  )
+  const [dialog, setDialog] = useState<PanelDialog | undefined>(undefined)
+  const [notice, setNotice] = useState<string | undefined>(undefined)
+  /** Read sequence: a response for a cluster the user already left is dropped. */
+  const seqRef = useRef(0)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  const failure = useCallback((cause: unknown): void => {
+    controller.loadError(describeFailure(cause))
+  }, [controller])
+
+  /** Read the merged view and the backups of one cluster. */
+  const loadContexts = useCallback(async (id: string): Promise<void> => {
+    const seq = seqRef.current + 1
+    seqRef.current = seq
+    controller.beginLoad()
+    try {
+      const data = await api.readContexts(id)
+      const backups = await api.listBackups(id)
+      if (!mountedRef.current || seq !== seqRef.current) return
+      controller.loadSuccess(data)
+      controller.setBackups(backups)
+    } catch (cause) {
+      if (!mountedRef.current || seq !== seqRef.current) return
+      failure(cause)
+    }
+  }, [api, controller, failure])
+
+  /**
+   * Re-read the cluster list and keep (or pick) the selected cluster.
+   * @param selectId - a cluster to select after the refresh (a fresh save).
+   */
+  const loadClusters = useCallback(async (selectId?: string): Promise<void> => {
+    try {
+      const clusters = await api.listClusters()
+      if (!mountedRef.current) return
+      controller.setClusters(clusters)
+      const current = controller.getSnapshot().clusterId
+      const wanted = selectId !== undefined && clusters.some(cluster => cluster.id === selectId)
+        ? selectId
+        : (current !== undefined && clusters.some(cluster => cluster.id === current) ? current : clusters[0]?.id)
+      if (wanted !== undefined) controller.selectCluster(wanted)
+    } catch (cause) {
+      if (!mountedRef.current) return
+      failure(cause)
+    }
+  }, [api, controller, failure])
+
+  useEffect(() => {
+    void loadClusters()
+  }, [loadClusters])
+
+  const clusterId = snapshot.clusterId
+  useEffect(() => {
+    if (clusterId === undefined) return
+    void loadContexts(clusterId)
+  }, [clusterId, loadContexts])
+
+  const selectedCluster = snapshot.clusters.find(cluster => cluster.id === clusterId)
+  const data = snapshot.data
+  const rows = data?.contexts ?? []
+  const current = data?.current
+  const writeTarget = data?.writeTarget ?? selectedCluster?.writeTarget
+  const latestBackup = snapshot.backups[0]
+  const canApply = data !== undefined && snapshot.selectedContext !== undefined
+    && snapshot.selectedContext !== current && !snapshot.busy && !snapshot.loading
+  const canRestore = data !== undefined && latestBackup !== undefined && !snapshot.busy && !snapshot.loading
+
+  const removeCluster = async (): Promise<void> => {
+    const cluster = selectedCluster
+    if (cluster === undefined) return
+    if (!window.confirm(tt('detail.deleteConfirm', { name: cluster.name }))) return
+    controller.setBusy(true)
+    try {
+      await api.deleteCluster(cluster.id)
+      await loadClusters()
+    } catch (cause) {
+      if (mountedRef.current) failure(cause)
+    } finally {
+      if (mountedRef.current) controller.setBusy(false)
+    }
+  }
+
+  /**
+   * Switch the active context. The snapshot is read at call time so a retry
+   * right after a stale-file refresh submits the fresh lock.
+   * @param context - the target context name.
+   */
+  const submitApply = async (context: string): Promise<void> => {
+    const fresh = controller.getSnapshot().data
+    if (fresh === undefined) throw new Error(tt('detail.loading'))
+    controller.setBusy(true)
+    try {
+      const result = await api.useContext({ id: fresh.cluster.id, context, snapshot: fresh.snapshot })
+      if (mountedRef.current) setNotice(tt('apply.success', { context: result.current }))
+      await loadContexts(fresh.cluster.id)
+    } finally {
+      if (mountedRef.current) controller.setBusy(false)
+    }
+  }
+
+  /** Restore the newest backup of the selected cluster. */
+  const submitRestore = async (): Promise<void> => {
+    const fresh = controller.getSnapshot()
+    const target = fresh.data
+    const backup = fresh.backups[0]
+    if (target === undefined || backup === undefined) throw new Error(tt('detail.loading'))
+    controller.setBusy(true)
+    try {
+      const result = await api.restore({ id: target.cluster.id, backupId: backup.id, snapshot: target.snapshot })
+      if (mountedRef.current) setNotice(tt('apply.restoreSuccess', { context: result.current ?? tt('apply.none') }))
+      await loadContexts(target.cluster.id)
+    } finally {
+      if (mountedRef.current) controller.setBusy(false)
+    }
+  }
+
+  /** The file changed under us: say so and re-read instead of retrying blind. */
+  const handleStale = (): void => {
+    setNotice(tt('apply.staleFile'))
+    const id = controller.getSnapshot().clusterId
+    if (id !== undefined) void loadContexts(id)
+  }
+
+  const openCreate = (): void => {
+    setNotice(undefined)
+    setDialog({ kind: 'cluster' })
+  }
+
+  const openEdit = (): void => {
+    if (selectedCluster === undefined) return
+    setDialog({ kind: 'cluster', editing: selectedCluster })
+  }
+
+  const openApply = (): void => {
+    const target = rows.find(row => row.name === snapshot.selectedContext)
+    if (target === undefined) return
+    setDialog({ kind: 'apply', target })
+  }
+
+  const openRestore = (): void => {
+    if (latestBackup === undefined) return
+    setDialog({ kind: 'restore', backup: latestBackup })
+  }
+
+  return (
+    <div className={css.panel} data-dsh-plugin="kube">
+      <aside className={css.sidebar} data-dsh-part="cluster-list">
+        <div className={css.sidebarHead}>
+          <h3 className={css.sidebarTitle}>{tt('panel.title')}</h3>
+          <button type="button" className={css.ghostButton} onClick={openCreate}>
+            <span aria-hidden="true">+</span> {tt('clusters.add')}
+          </button>
+        </div>
+        {snapshot.clusters.length === 0
+          ? <p className={css.hint}>{tt('clusters.empty')}</p>
+          : (
+            <div className={css.clusterList}>
+              {snapshot.clusters.map(cluster => (
+                <button
+                  key={cluster.id}
+                  type="button"
+                  className={css.clusterItem}
+                  data-cluster={cluster.id}
+                  data-active={cluster.id === clusterId ? '' : undefined}
+                  aria-pressed={cluster.id === clusterId}
+                  title={dotTitleOf(cluster)}
+                  onClick={() => { setNotice(undefined); controller.selectCluster(cluster.id) }}
+                >
+                  <span className={css.statusDot} data-status={dotOf(cluster)} aria-hidden="true" />
+                  <span className={css.clusterName}>{cluster.name}</span>
+                  <span className={css.clusterContext}>{cluster.currentContext ?? tt('clusters.noCurrent')}</span>
+                  <span className={css.clusterMeta}>
+                    {cluster.contextCount === undefined
+                      ? tt('clusters.status.unknown')
+                      : tt('clusters.contextCount', { count: cluster.contextCount })}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+      </aside>
+      <section className={css.content} aria-busy={snapshot.loading}>
+        {snapshot.clusters.length === 0
+          ? (
+            <div className={css.empty} data-dsh-part="empty-state">
+              <p className={css.emptyTitle}>{tt('clusters.empty')}</p>
+              <p className={css.hint}>{tt('clusters.emptyHint')}</p>
+              <button type="button" className={css.primaryButton} onClick={openCreate}>{tt('clusters.add')}</button>
+            </div>
+          )
+          : selectedCluster === undefined
+            ? <div className={css.empty}><p className={css.hint}>{tt('clusters.selectHint')}</p></div>
+            : (
+              <>
+                <header className={css.header}>
+                  <div className={css.headerMain}>
+                    <h2 className={css.headerTitle}>{selectedCluster.name}</h2>
+                    <div className={css.headerMeta}>
+                      <span>{tt('detail.writeTarget')}</span>
+                      <span className={css.writeTarget} title={writeTarget}>{writeTarget ?? '—'}</span>
+                    </div>
+                    <div className={css.headerMeta}>
+                      <span>{tt('detail.currentLabel')}</span>
+                      {current !== undefined
+                        ? <span className={css.badge} data-kind="current" data-current-context={current}>{current}</span>
+                        : <span className={css.badge} data-kind="muted">{tt('detail.noCurrent')}</span>}
+                    </div>
+                  </div>
+                  <div className={css.actions}>
+                    <button type="button" className={css.ghostButton} disabled={snapshot.loading} onClick={() => { void loadContexts(selectedCluster.id) }}>
+                      {tt('detail.refresh')}
+                    </button>
+                    <button type="button" className={css.linkButton} onClick={openEdit}>{tt('detail.edit')}</button>
+                    <button type="button" className={css.linkButton} data-danger="" disabled={snapshot.busy} onClick={() => { void removeCluster() }}>
+                      {tt('detail.delete')}
+                    </button>
+                  </div>
+                </header>
+                {notice !== undefined && <div className={css.banner} data-kind="ok" role="status">{notice}</div>}
+                {snapshot.error !== undefined && (
+                  <div className={css.banner} data-kind="error" role="alert">
+                    {snapshot.error.message}
+                    {snapshot.error.code === 'E_KUBECTL_NOT_FOUND' && <p className={css.bannerHint}>{tt('status.kubectlMissing')}</p>}
+                  </div>
+                )}
+                {data !== undefined && data.warnings.length > 0 && (
+                  <div className={css.banner}>
+                    {tt('detail.warnings', { count: data.warnings.length, first: data.warnings[0]?.message ?? '' })}
+                  </div>
+                )}
+                {snapshot.loading && data === undefined
+                  ? <div className={css.loading}>{tt('detail.loading')}</div>
+                  : (
+                    <div className={css.tableWrap}>
+                      <table className={css.table}>
+                        <thead>
+                          <tr>
+                            <th className={css.radioCell} aria-label={tt('table.selectHint')} />
+                            <th>{tt('table.name')}</th>
+                            <th>{tt('table.cluster')}</th>
+                            <th>{tt('table.user')}</th>
+                            <th>{tt('table.namespace')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map(row => {
+                            const selected = row.name === snapshot.selectedContext
+                            const isCurrent = row.name === current
+                            return (
+                              <tr
+                                key={row.name}
+                                data-context={row.name}
+                                data-selected={selected ? '' : undefined}
+                                aria-selected={selected}
+                                onClick={() => { controller.setSelectedContext(row.name) }}
+                              >
+                                <td className={css.radioCell}>
+                                  <input
+                                    type="radio"
+                                    name="dsh-kube-context"
+                                    aria-label={row.name}
+                                    checked={selected}
+                                    onChange={() => { controller.setSelectedContext(row.name) }}
+                                  />
+                                </td>
+                                <td>
+                                  <span className={css.nameCell}>
+                                    <span className={`${css.nameText} ${css.mono}`}>{row.name}</span>
+                                    {isCurrent && <span className={css.badge} data-kind="current">{tt('table.current')}</span>}
+                                  </span>
+                                </td>
+                                <td className={css.cellMuted}>{row.cluster}</td>
+                                <td className={css.cellMuted}>{row.user}</td>
+                                <td className={css.cellMuted}>{row.namespace ?? '—'}</td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                      {rows.length === 0 && <div className={css.emptyCell}>{tt('detail.empty')}</div>}
+                    </div>
+                  )}
+                <footer className={css.footer}>
+                  <button type="button" className={css.primaryButton} disabled={!canApply} onClick={openApply}>
+                    {tt('actions.apply')}
+                  </button>
+                  <button type="button" className={css.ghostButton} disabled={!canRestore} onClick={openRestore}>
+                    {tt('actions.restore')}
+                  </button>
+                  {rows.length > 0 && <span className={css.hint}>{tt('table.selectHint')}</span>}
+                </footer>
+              </>
+            )}
+      </section>
+      {dialog?.kind === 'cluster' && (
+        <ClusterDialog
+          api={api}
+          editing={dialog.editing}
+          onClose={() => { setDialog(undefined) }}
+          onSaved={cluster => {
+            setDialog(undefined)
+            setNotice(undefined)
+            void loadClusters(cluster.id)
+          }}
+        />
+      )}
+      {dialog?.kind === 'apply' && data !== undefined && (
+        <ApplyDialog
+          mode="apply"
+          current={current}
+          target={dialog.target}
+          writeTarget={data.writeTarget}
+          busy={snapshot.busy}
+          onSubmit={() => submitApply(dialog.target.name)}
+          onStale={handleStale}
+          onClose={() => { setDialog(undefined) }}
+        />
+      )}
+      {dialog?.kind === 'restore' && data !== undefined && (
+        <ApplyDialog
+          mode="restore"
+          current={current}
+          restoreTo={dialog.backup.currentContext}
+          writeTarget={data.writeTarget}
+          backupAt={dialog.backup.at}
+          busy={snapshot.busy}
+          onSubmit={submitRestore}
+          onStale={handleStale}
+          onClose={() => { setDialog(undefined) }}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * The sidebar glyph the shell asks for at its own size and active state. The
+ * shell owns the row, label and rail geometry; this component draws only the
+ * glyph, like every other panel row.
+ * @param props - the shell's icon share: square edge and selection state.
+ * @returns the decorative context-switch glyph.
+ */
+export function KubePanelIcon({ size }: { size: number; active: boolean }): ReactElement {
+  return (
+    <svg
+      data-dsh-panel-entry="kube"
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 1.9 13.6 5v6L8 14.1 2.4 11V5z" />
+      <path d="M8 5.4 10.4 8 8 10.6 5.6 8z" />
+    </svg>
+  )
+}
+
+/**
+ * The page the remote shell (or this package's own fallback entry) mounts.
+ * Both registration paths use this factory, so the contributed page and the
+ * stand-alone page are the same component.
+ * @param controller - the panel state owner.
+ * @param api - the API client the page operates through.
+ * @returns a zero-prop component the slot registry can render.
+ */
+export function createKubePanelPage(controller: KubePanelController, api: KubeApi): ComponentType {
+  return function KubePanelPage() {
+    return (
+      <div className={css.view} data-dsh-kube-view="" data-dsh-plugin="kube">
+        <KubePanel controller={controller} api={api} />
+      </div>
+    )
+  }
+}

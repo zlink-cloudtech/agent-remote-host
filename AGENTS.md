@@ -9,14 +9,18 @@
 
 ```
 packages/
-  dsh-ssh/           现有参考实现（自 dsh-web 迁入）：主机管理 / Web 终端 / SFTP /
-                     端口转发 / 集群执行 + 6 个 Agent 工具 + dshSsh 服务面
-  dsh-kube/          规划中：基于 kubeconfig 的集群操作（目录已建，尚无代码）
+  dsh-ssh/           主机管理 / Web 终端 / SFTP / 端口转发 / 集群执行 +
+                     6 个 Agent 工具 + dshSsh 服务面（向远程壳贡献 SSH 页）
+  dsh-kube/          kubeconfig context 管理：集群登记 / 当前 use-context /
+                     保真切换（备份 + 回读校验 + 撤销）+ kube_list_contexts（只读）
+                     + dshKube 服务面（向远程壳贡献 K8s 页）
+  dsh-remote-panel/  远程 UI 壳：唯一侧边栏入口 + 一级标签 SSH | K8s；
+                     客户端服务 remoteShell 供能力包贡献页面
   dsh-remote-core/   按需提取的公共包（尚未创建）
 shared/              Host 侧共享源码 + client 构建预设（唯一事实源）
   host/              dsh-home / http / loopback / connection-trust / mount-once /
                      tool-surface / pair-access / run-guarded / console-output / detached-work
-  client/            telemetry.ts（匿名安装心跳）
+  client/            telemetry.ts（匿名安装心跳）/ remote-panel-contract.ts（远程壳契约）
   tsdown.client.ts   client 半区打包预设（被各包 tsdown.config.ts import）
   web-platform.ts    平台模块表（shell 注入的 require 白名单）
 scripts/             sync-shared.mjs 等仓库脚本
@@ -32,8 +36,10 @@ scripts/             sync-shared.mjs 等仓库脚本
   **生成副本**（文件头标注 "Do not edit this copy"），由 `scripts/sync-shared.mjs` 按
   `MANIFEST` 从 `shared/` 同步。改共享逻辑只改 `shared/`，再跑 `pnpm sync-shared` 提交
   生成副本；`pnpm sync-shared:check` 校验漂移。新增消费方时把目标路径加进 `MANIFEST`。
-- `packages/dsh-kube/` 仍是空目录。开工时按 dsh-ssh 的骨架复制（host/client 双半区 +
-  service 契约 + 路由 + 工具 + store），并同时补 `shared/` 的消费目标。
+- `dsh-remote-panel` 是唯一持有侧边栏入口的包：能力包先注册自己的入口，`remoteShell`
+  出现后撤下并改为贡献一级标签页，壳卸载后各自恢复（见该包 `AGENTS.md`）。
+- `packages/dsh-kube/` 已实现 context 级管理（见下节）；新增同类能力按 dsh-ssh/dsh-kube
+  的骨架复制，并同时补 `shared/` 的消费目标与 `remoteShell` 贡献。
 - macOS 上真实 sshd 的 SFTP 用例在 DSH 沙箱内会失败（sshd 自身沙箱初始化被拒：
   `sandbox_init: Operation not permitted`），需要以宿主完整权限运行；其余用例正常。
 
@@ -83,9 +89,9 @@ scripts/             sync-shared.mjs 等仓库脚本
   并把会话表随路由注销一并 dispose。
 - `src/tools.ts` + `src/tool-surface.ts`：Agent 工具与提示词段。工具名 `<cap>_*`，描述写清
   读/写、影响范围与确认要求；工具只能操作用户在 GUI 里配置过的对象。
-- `src/client/`：通过官方槽位注册**原生中栏面板**（`sidebar.panellist` + layout keyed
-  `main` + `ctx.layout.selectPanel`），页签/选中态等跨挂载状态放 `panel/controller.ts`；
-  文案进 `locales.ts` 与 `locale/*.json`。
+- `src/client/`：优先向 `remoteShell` 贡献一级标签页（壳缺席时回退注册自己的
+  `sidebar.panellist` 行 + keyed `main` 页 + `ctx.layout.selectPanel`）；选中态等
+  跨挂载状态放 `panel/controller.ts`；文案进 `locales.ts` 与 `locale/*.json`。
 - `tests/`：vitest。至少覆盖 store、engine、工具投影、服务面字段、路由准入/loopback 围栏；
   client 组件用 `.tsx` + jsdom。服务面"不含机密"要有逐字段断言。
 - `README.md` + `README.zh.md` + `README.i18n.yaml`、`icon.svg`、`LICENSE`、包级
@@ -95,18 +101,20 @@ scripts/             sync-shared.mjs 等仓库脚本
 
 ## Kubernetes 能力（dsh-kube）
 
-- **kubeconfig 是唯一配置来源。** 只登记路径（可多条），context 是操作单位，等价于 SSH 的
-  主机别名；不复制、不改写用户的 kubeconfig，也不在插件目录里另存一份凭据。
-- **只投影公开字段。** 集群、context、user 名称可以给模型和服务面；token、client-key、
-  client-cert、exec 插件参数、kubeconfig 原文一律不交给模型、日志、HTTP 响应或
-  `dshKube` 服务面。测试逐字段钉住这条。
-- **默认只读，写操作显式确认。** 列举 context、get、describe、logs 属只读面；apply、delete、
-  patch、scale、exec、cordon、drain 等会改变集群状态，工具描述必须标明，Agent 调用前要求
-  用户明确确认，且失败时如实返回服务端错误，不做静默降级。
-- **exec / oidc 等认证可能执行本机命令**，信任级别与 SSH 的 `proxyCommand` 相同：只能来自
-  用户 0600 配置文件，Agent 不能创建或修改 context 条目，也不暴露命令原文。
-- 建议工具面（命名未定稿，前缀必须是 `kube_`）：`kube_list_contexts`、`kube_get`、
-  `kube_logs`，写操作单独成工具，不与只读工具共用一个"万能"入口。
+- **kubeconfig 是唯一配置来源。** 只登记路径（可多条，文件或目录），context 是操作单位，
+  等价于 SSH 的主机别名；不复制、不合并、不新建 context，也不在插件目录另存凭据。
+- **只写 `current-context`，且必须保真。** 切换 context 只能替换顶层那一行（保留注释、
+  CRLF、其余字节），先做快照校验与备份，临时文件经 kubectl 双校验后原子替换，再回读合并
+  视图；失败立即用备份回写。不要用 `kubectl config use-context` 写文件（它会整文件重写，
+  丢注释与未知字段）。
+- **写入落点是合并列表第一个存在的文件**（kubectl 的读与写都以它为准，已实测）。
+- **只投影公开字段。** 集群、context、user 名称与当前 context 可以给模型和服务面；token、
+  client-key、client-cert、exec 插件参数、kubeconfig 原文与路径一律不交给模型、日志、
+  `dshKube` 服务面或工具输出。测试逐字段钉住这条。
+- **MVP 不连集群。** 读 context 与切换 context 都走 `kubectl config`，不访问 API Server、
+  不触发 exec 认证插件；资源浏览 / 日志 / exec / apply manifest 均未排期。
+- Agent 工具固定为只读的 `kube_list_contexts`；不提供切换工具，切换 context 改变用户全局
+  环境，必须由人在 GUI 确认。
 
 ## 安全纪律（全仓适用）
 
@@ -115,12 +123,12 @@ scripts/             sync-shared.mjs 等仓库脚本
   的 secret 字段，地址串、agent 路径、kubeconfig 路径不是 secret，照常提交。
 - 网络面先准入后处理：host `connection` 决策可用则采用，缺失或拒绝回退严格 loopback；
   本地监听只绑 `127.0.0.1`。远程访问靠宿主自身的 `--trusted-host` 配置，不靠转发头。
-- 以宿主权限执行/读写的操作（上传下载、ProxyCommand、kube exec、本地路径读写）要在
+- 以宿主权限执行/读写的操作（上传下载、ProxyCommand、kubeconfig 写入、本地路径读写）要在
   README 与工具描述里写明；命令输出原样返回，可能带回远端密钥，Agent 使用前先确认。
 - Agent 不能创建或修改主机 / context / 凭据；对象未配置时先引导用户去 GUI，不得臆造。
 - 删除对象或修改连接字段（host/port/user/auth/proxyJump/proxyCommand/forwardAgent、
-  kubeconfig 路径/context）要立即关闭相关池化连接、隧道与活动会话，后续操作按新配置重连，
-  绝不复用旧凭据建立的连接。
+  kubeconfig 路径）要立即关闭相关池化连接、隧道与活动会话、失效 kube 缓存；后续操作按新
+  配置重连，绝不复用旧凭据建立的连接。
 - 不静默降级：转发 agent 解析不到就报错掉线；关闭终端标签未获确认就保留标签并回报错误；
   kube 认证失败就原样抛出。宁可失败，不可假装成功。
 

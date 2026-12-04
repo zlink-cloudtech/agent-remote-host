@@ -10,8 +10,9 @@ Web GUI 面板与 Agent 工具共用的 SSH / Kubernetes 操作面。
 
 | 包 | 能力 | 状态 |
 | --- | --- | --- |
-| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | 主机管理、持久 SSH 连接池、Web 终端、SFTP 传输、端口转发、集群执行，以及 `ssh_*` Agent 工具 | 已实现（0.4.22） |
-| `@zlink-cloudtech/dsh-kube` | 基于 kubeconfig 的多集群操作（context 为操作单位） | 规划中 |
+| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh-remote-panel) | 远程 UI 壳：唯一侧边栏入口 + 一级标签 SSH \| K8s，能力包通过客户端服务 `remoteShell` 贡献页面 | 已实现（0.1.0） |
+| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | 主机管理、持久 SSH 连接池、Web 终端、SFTP 传输、端口转发、集群执行，以及 `ssh_*` Agent 工具 | 已实现（0.5.0） |
+| [`@zlink-cloudtech/dsh-kube`](packages/dsh-kube) | kubeconfig context 管理：集群登记、当前 `use-context`、保真切换（备份 + 回读校验 + 撤销），`kube_list_contexts`（只读） | 已实现（0.1.0） |
 | `@zlink-cloudtech/dsh-remote-core` | 按需提取的公共包 | 尚未创建 |
 
 安装（以 SSH 为例）：
@@ -20,14 +21,16 @@ Web GUI 面板与 Agent 工具共用的 SSH / Kubernetes 操作面。
 dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
 ```
 
-安装后重启 `dsh web`，侧边栏出现「SSH」入口。
+安装后重启 `dsh web`：装了 `dsh-remote-panel` 时侧边栏是统一的「远程」入口，一级标签
+`SSH` / `K8s` 由能力包提供；只装能力包时它回退到自己原来的入口。
 
 ## 仓库结构
 
 ```
 packages/            每个远端能力一个包
-  dsh-ssh/           现有能力包（含 host / client 双半区）
-  dsh-kube/          规划中的 Kubernetes 能力
+  dsh-remote-panel/  远程 UI 壳（入口 + 一级标签，client 为主）
+  dsh-ssh/           SSH 能力包（host / client 双半区）
+  dsh-kube/          Kubernetes context 管理（host / client 双半区）
 shared/              Host 侧共享源码与 client 构建预设（唯一事实源）
 scripts/             sync-shared.mjs 等仓库脚本
 ```

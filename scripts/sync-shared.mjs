@@ -39,7 +39,7 @@ const MANIFEST = [
   {
     file: 'dsh-home.ts',
     source: 'shared/host/dsh-home.ts',
-    targets: ['packages/dsh-ssh/src/dsh-home.ts'],
+    targets: ['packages/dsh-ssh/src/dsh-home.ts', 'packages/dsh-kube/src/dsh-home.ts'],
   },
   {
     // Tool-surface conventions: the prompt-section order band, the
@@ -47,38 +47,53 @@ const MANIFEST = [
     // lifecycle shared by every package that registers model-facing tools.
     file: 'tool-surface.ts',
     source: 'shared/host/tool-surface.ts',
-    targets: ['packages/dsh-ssh/src/tool-surface.ts'],
+    targets: ['packages/dsh-ssh/src/tool-surface.ts', 'packages/dsh-kube/src/tool-surface.ts'],
   },
   {
     // Host single-instance guard: error-level duplicate apply() must not throw
     // into the loader (one plugin failing would take the GUI boot with it).
     file: 'mount-once.ts',
     source: 'shared/host/mount-once.ts',
-    targets: ['packages/dsh-ssh/src/mount-once.ts'],
+    targets: ['packages/dsh-ssh/src/mount-once.ts', 'packages/dsh-kube/src/mount-once.ts'],
   },
   {
     // Optional bridge to the Host connection trust decision (`admit`).
     file: 'connection-trust.ts',
     source: 'shared/host/connection-trust.ts',
-    targets: ['packages/dsh-ssh/src/connection-trust.ts'],
+    targets: ['packages/dsh-ssh/src/connection-trust.ts', 'packages/dsh-kube/src/connection-trust.ts'],
   },
   {
     // Strict loopback fence: socket address, Host header, same-origin markers.
     file: 'loopback.ts',
     source: 'shared/host/loopback.ts',
-    targets: ['packages/dsh-ssh/src/loopback.ts'],
+    targets: ['packages/dsh-ssh/src/loopback.ts', 'packages/dsh-kube/src/loopback.ts'],
   },
   {
     // Bounded JSON body readers/writers for the host route families.
     file: 'http.ts',
     source: 'shared/host/http.ts',
-    targets: ['packages/dsh-ssh/src/http.ts'],
+    targets: ['packages/dsh-ssh/src/http.ts', 'packages/dsh-kube/src/http.ts'],
   },
   {
     // Anonymous install telemetry: one heartbeat per browser per UTC day.
     file: 'telemetry.ts',
     source: 'shared/client/telemetry.ts',
-    targets: ['packages/dsh-ssh/src/client/telemetry.ts'],
+    targets: [
+      'packages/dsh-ssh/src/client/telemetry.ts',
+      'packages/dsh-remote-panel/src/client/telemetry.ts',
+      'packages/dsh-kube/src/client/telemetry.ts',
+    ],
+  },
+  {
+    // The remote-shell contract: the shell and every capability that
+    // contributes a first-level tab carry the same generated copy.
+    file: 'remote-panel-contract.ts',
+    source: 'shared/client/remote-panel-contract.ts',
+    targets: [
+      'packages/dsh-remote-panel/src/client/contract.ts',
+      'packages/dsh-ssh/src/client/contract.ts',
+      'packages/dsh-kube/src/client/contract.ts',
+    ],
   },
 ]
 

@@ -1,0 +1,158 @@
+/**
+ * dsh-remote-panel styles: the shell frame, its first-level kind bar and the
+ * empty state. Colors ride the dsh --dsw-* tokens, so the shell follows the
+ * active theme (light/dark and skins), and the rules mirror the capability
+ * pages (dsh-ssh panel.module.css) so the bar does not shift when a shell page
+ * mounts under it.
+ *
+ * The shell is a native main-slot page: the shell renders it only while the
+ * remote panel is selected, so this file carries no visibility rule and no
+ * rule over the conversation column.
+ */
+
+/* --- shell frame -------------------------------------------------------------- */
+
+.view {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  /* The chrome pads itself and the content area is full-bleed: a contributed
+     page brings its own body padding (the capability pages are written as
+     standalone pages), so padding the content here would indent them twice. */
+  padding: 0;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 14px 16px 0;
+}
+
+.panelTitle {
+  margin: 0;
+  flex: 1;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.backButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* --- first-level kind bar ----------------------------------------------------- */
+
+/* The capability pages own their own `data-dsh-part="tab-bar"`; the first-level
+   bar pins `data-dsh-part="kind-tab-bar"` so skins and tests can tell the two
+   levels apart. */
+.tabBar {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin: 10px 16px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.tab {
+  padding: 7px 14px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.tab[data-active] {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  border-bottom-color: var(--dsw-alias-state-business-primary);
+}
+
+/* --- content ------------------------------------------------------------------ */
+
+.panelContent {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The contributed page owns the whole content area, whatever height rule it
+   carries of its own. */
+.panelContent > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* --- empty state -------------------------------------------------------------- */
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 12px;
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.emptyHint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* --- buttons ------------------------------------------------------------------ */
+
+.ghostButton {
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ghostButton:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.ghostButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

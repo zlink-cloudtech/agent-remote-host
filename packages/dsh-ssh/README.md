@@ -75,7 +75,7 @@ dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
 
 ```
 
-After installing, **restart `dsh web`**: a "SSH" entry appears in the sidebar; the plugin description is injected into the Agent prompt automatically.
+After installing, **restart `dsh web`**. Installed together with `@zlink-cloudtech/dsh-remote-panel`, this panel becomes the `SSH` tab of the shared **Remote** sidebar entry; installed alone it keeps its own "SSH" sidebar entry. The plugin description is injected into the Agent prompt automatically.
 
 ## Configuration
 
@@ -106,6 +106,7 @@ pnpm --filter @zlink-cloudtech/dsh-ssh build   # tsc types + tsdown dual-half ar
 - The ssh_config import expands `Include` (globs, `~`, several pathnames, relative to the config directory) but not environment variables or `%` tokens, and a multi-pattern `Host a b` line still imports only its first pattern.
 - Resume (broken-transfer continuation) is not implemented yet.
 - The transfer of Agent tools is a host-machine local path (same semantics as ssh-skill).
+- When the panel is contributed to the remote shell, the page renders without its own header: the shell owns the sidebar entry, the first-level `SSH | K8s` tabs and the back-to-conversation control.
 
 ## Telemetry
 

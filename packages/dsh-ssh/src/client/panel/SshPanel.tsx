@@ -2,6 +2,11 @@
  * The SSH operations panel shell: a header with a close control, a six-tab
  * bar, and the active tab's content.
  *
+ * The same page serves two entries: the standalone sidebar row this package
+ * registers itself, and the SSH tab of the remote shell (`dsh-remote-panel`).
+ * The shell owns the page chrome there, so `embedded` drops the header and
+ * `active` states that the mounted page is on screen.
+ *
  * The active tab and the terminal tabs live in the controller, not in
  * component state: the layout mounts this page only while the panel is
  * selected, so local state would reset the tab on every panel switch and lose
@@ -28,6 +33,18 @@ export interface SshPanelProps {
   api: SshApi
   /** Live terminal-font setting source handed to the terminal tab (issue #577). */
   terminalFont?: TerminalFontSource
+  /**
+   * Render without the panel's own header. A remote shell (`dsh-remote-panel`)
+   * owns the page chrome and the way back to the conversation, so the
+   * contributed page keeps only the tab bar and the content.
+   */
+  embedded?: boolean
+  /**
+   * Whether the surrounding surface is visible; overrides the controller's
+   * `panelOpen` flag, which a contributed page never tracks (the shell owns the
+   * selection). Defaults to `controller.panelOpen`.
+   */
+  active?: boolean
 }
 
 /** The tab bar definition (labels resolved at render time). */
@@ -41,28 +58,33 @@ const TABS: ReadonlyArray<{ id: SshTab; label: () => string }> = [
 ]
 
 /** The tabbed SSH panel. */
-export function SshPanel({ controller, api, terminalFont }: SshPanelProps) {
+export function SshPanel({ controller, api, terminalFont, embedded = false, active }: SshPanelProps) {
   const { panelOpen, activeTab } = useSyncExternalStore(
     useCallback(listener => controller.subscribe(listener), [controller]),
     useCallback(() => controller.getSnapshot(), [controller]),
   )
+  // The remote shell keeps this page mounted while its SSH tab is active, so
+  // it states that directly; the standalone entry follows the controller.
+  const visible = active ?? panelOpen
 
   return (
     <div className={css.panel} data-dsh-plugin="ssh">
-      <div className={css.panelHeader}>
-        {/* Shared hook: dsh-web-all offsets center-view back controls beside the collapsed mobile sidebar. */}
-        <button
-          type="button"
-          className={`${css.ghostButton} ${css.backButton}`}
-          aria-label={tt('panel.backToConversation')}
-          data-dsh-center-view-back=""
-          onClick={() => { controller.close() }}
-        >
-          <span aria-hidden="true">‹</span>
-          <span>{tt('panel.backToConversation')}</span>
-        </button>
-        <h2 className={css.panelTitle}>{tt('panel.title')}</h2>
-      </div>
+      {!embedded && (
+        <div className={css.panelHeader}>
+          {/* Shared hook: dsh-web-all offsets center-view back controls beside the collapsed mobile sidebar. */}
+          <button
+            type="button"
+            className={`${css.ghostButton} ${css.backButton}`}
+            aria-label={tt('panel.backToConversation')}
+            data-dsh-center-view-back=""
+            onClick={() => { controller.close() }}
+          >
+            <span aria-hidden="true">‹</span>
+            <span>{tt('panel.backToConversation')}</span>
+          </button>
+          <h2 className={css.panelTitle}>{tt('panel.title')}</h2>
+        </div>
+      )}
       <div className={css.tabBar} role="tablist" data-dsh-part="tab-bar">
         {TABS.map(tab => (
           <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} data-active={activeTab === tab.id ? '' : undefined} data-dsh-part="tab" className={css.tab} onClick={() => { controller.setActiveTab(tab.id) }}>
@@ -77,7 +99,7 @@ export function SshPanel({ controller, api, terminalFont }: SshPanelProps) {
           <TerminalTab api={api} controller={controller} terminalFont={terminalFont} />
         )}
         {activeTab === 'transfer' && <TransferTab api={api} />}
-        {activeTab === 'tunnels' && <TunnelsTab api={api} active={panelOpen} />}
+        {activeTab === 'tunnels' && <TunnelsTab api={api} active={visible} />}
         {activeTab === 'cluster' && <ClusterTab api={api} />}
       </div>
     </div>
