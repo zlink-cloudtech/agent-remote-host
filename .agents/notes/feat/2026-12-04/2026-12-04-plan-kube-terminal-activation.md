@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已实现（分支 feat/kube-terminal-activation；验收通过，PR 待创建） |
+| 状态 | 已实现（PR #3，分支 feat/kube-terminal-activation；验收通过） |
 | 日期 | 2026-12-04 |
 | 需求 | [PRD](./2026-12-04-prd-kube-terminal-activation.md) |
 | 范围 | activation 数据模型、profile 受管理块、路由门禁、服务/工具投影、面板交互 |

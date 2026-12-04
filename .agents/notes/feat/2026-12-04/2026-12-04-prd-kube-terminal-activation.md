@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已实现（分支 feat/kube-terminal-activation；验收通过，PR 待创建） |
+| 状态 | 已实现（PR #3，分支 feat/kube-terminal-activation；验收通过） |
 | 日期 | 2026-12-04 |
 | 需求 | 见本文件 |
 | 范围 | 一次只能激活一个集群；激活写入终端 profile（或手动标记）；只有激活集群可切 context；漂移检测与写入门禁 |
