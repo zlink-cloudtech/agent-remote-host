@@ -12,9 +12,10 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ComponentType, ReactElement } from 'react'
-import type { KubeBackupInfo, KubeClusterSummary, KubeContextRow } from '../../protocol.ts'
+import type { KubeActivationEffector, KubeActivationStatus, KubeBackupInfo, KubeClusterSummary, KubeContextRow, KubeContextsResult } from '../../protocol.ts'
 import { KubeApi, KubeApiError } from '../api.ts'
 import { errorMessage, tt } from '../locales.ts'
+import { ActivationDialog, driftText } from './ActivationDialog.tsx'
 import { ApplyDialog } from './ApplyDialog.tsx'
 import { ClusterDialog } from './ClusterDialog.tsx'
 import type { KubePanelController } from './controller.ts'
@@ -33,29 +34,87 @@ type PanelDialog =
   | { kind: 'cluster'; editing?: KubeClusterSummary }
   | { kind: 'apply'; target: KubeContextRow }
   | { kind: 'restore'; backup: KubeBackupInfo }
+  | { kind: 'activate' }
 
 /** The status dot a cluster row shows. */
-type ClusterDot = 'ok' | 'error' | 'unknown'
+type ClusterDot = 'ok' | 'error' | 'inactive' | 'unknown'
 
 /**
- * The dot kind of one cluster: read status when the Host reported one,
- * 'unknown' before the first read.
+ * Whether the cluster is the active one, using the verified activation status
+ * when it has loaded and the list projection as the fallback.
  * @param cluster - the cluster summary.
- * @returns the dot state.
+ * @param activation - the last activation status, when loaded.
+ * @returns true when this cluster is the active one.
  */
-function dotOf(cluster: KubeClusterSummary): ClusterDot {
-  if (cluster.status === undefined) return 'unknown'
-  return cluster.status.kind === 'ok' ? 'ok' : 'error'
+function clusterIsActive(cluster: KubeClusterSummary, activation: KubeActivationStatus | undefined): boolean {
+  return activation === undefined
+    ? cluster.active
+    : activation.active && activation.clusterId === cluster.id
 }
 
 /**
- * The tooltip of one cluster's dot.
+ * The dot kind of one cluster: activation state, not kubeconfig read health.
+ * Green means active and effective, red means active with drift, gray means
+ * inactive, and unknown is only used before the activation status loads.
  * @param cluster - the cluster summary.
- * @returns a human-readable status.
+ * @param activation - the last activation status, when loaded.
+ * @returns the dot state.
  */
-function dotTitleOf(cluster: KubeClusterSummary): string {
-  if (cluster.status === undefined) return tt('clusters.status.unknown')
-  return cluster.status.kind === 'ok' ? tt('clusters.status.ok') : cluster.status.message
+function dotOf(cluster: KubeClusterSummary, activation: KubeActivationStatus | undefined): ClusterDot {
+  if (activation === undefined) return 'unknown'
+  if (!clusterIsActive(cluster, activation)) return 'inactive'
+  return activation.effective ? 'ok' : 'error'
+}
+
+/**
+ * The tooltip of one cluster's activation dot.
+ * @param cluster - the cluster summary.
+ * @param activation - the last activation status, when loaded.
+ * @returns a human-readable activation state.
+ */
+function dotTitleOf(cluster: KubeClusterSummary, activation: KubeActivationStatus | undefined): string {
+  if (activation === undefined) return tt('activation.bar.reading')
+  if (!clusterIsActive(cluster, activation)) return tt('activation.inactive')
+  if (activation.effective) return tt('activation.badge.active')
+  return tt('activation.bar.drift', { reason: driftText(activation.drift) })
+}
+
+/** One kubeconfig file row in the detail file list. */
+interface KubeFileRow {
+  /** Resolved file or the registered path that could not be resolved. */
+  path: string
+  /** File health (not the activation state). */
+  status: 'ok' | 'missing' | 'unreadable' | 'empty-dir'
+  /** Whether a switch writes this file. */
+  effective: boolean
+}
+
+/** Build the detail file list from a successful merged-view read. */
+function fileRowsOf(data: KubeContextsResult | undefined): KubeFileRow[] {
+  if (data === undefined) return []
+  const rows: KubeFileRow[] = []
+  const seen = new Set<string>()
+  for (const file of data.snapshot.files) {
+    rows.push({ path: file.path, status: 'ok', effective: file.path === data.writeTarget })
+    seen.add(file.path)
+  }
+  for (const warning of data.warnings) {
+    if (warning.path === undefined || seen.has(warning.path)) continue
+    const status = warning.code === 'missing-path'
+      ? 'missing'
+      : warning.code === 'empty-dir' ? 'empty-dir' : 'unreadable'
+    rows.push({ path: warning.path, status, effective: warning.path === data.writeTarget })
+    seen.add(warning.path)
+  }
+  return rows
+}
+
+/** Localized file-health label. */
+function fileStatusText(status: KubeFileRow['status']): string {
+  if (status === 'missing') return tt('files.missing')
+  if (status === 'unreadable') return tt('files.unreadable')
+  if (status === 'empty-dir') return tt('files.emptyDir')
+  return tt('files.ok')
 }
 
 /**
@@ -79,6 +138,8 @@ export function KubePanel({ controller, api }: KubePanelProps) {
   const [notice, setNotice] = useState<string | undefined>(undefined)
   /** Read sequence: a response for a cluster the user already left is dropped. */
   const seqRef = useRef(0)
+  /** Activation-status sequence, independent from the context read. */
+  const activationSeqRef = useRef(0)
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -106,6 +167,20 @@ export function KubePanel({ controller, api }: KubePanelProps) {
       failure(cause)
     }
   }, [api, controller, failure])
+
+  /** Read the terminal activation status, previewing the selected cluster. */
+  const loadActivation = useCallback(async (id?: string): Promise<void> => {
+    const seq = activationSeqRef.current + 1
+    activationSeqRef.current = seq
+    try {
+      const status = await api.activationStatus(id)
+      if (!mountedRef.current || seq !== activationSeqRef.current) return
+      controller.setActivation(status)
+    } catch (cause) {
+      if (!mountedRef.current || seq !== activationSeqRef.current) return
+      controller.setActivationError(describeFailure(cause))
+    }
+  }, [api, controller])
 
   /**
    * Re-read the cluster list and keep (or pick) the selected cluster.
@@ -137,15 +212,35 @@ export function KubePanel({ controller, api }: KubePanelProps) {
     void loadContexts(clusterId)
   }, [clusterId, loadContexts])
 
+  useEffect(() => {
+    if (clusterId === undefined) return
+    void loadActivation(clusterId)
+  }, [clusterId, loadActivation])
+
   const selectedCluster = snapshot.clusters.find(cluster => cluster.id === clusterId)
   const data = snapshot.data
   const rows = data?.contexts ?? []
+  const fileRows = fileRowsOf(data)
   const current = data?.current
   const writeTarget = data?.writeTarget ?? selectedCluster?.writeTarget
   const latestBackup = snapshot.backups[0]
+  const activation = snapshot.activation
+  const activationError = snapshot.activationError
+  const selectedRecordActive = selectedCluster?.active === true
+  const selectedEffective = activation !== undefined
+    && activation.active
+    && activation.effective
+    && activation.clusterId === clusterId
   const canApply = data !== undefined && snapshot.selectedContext !== undefined
-    && snapshot.selectedContext !== current && !snapshot.busy && !snapshot.loading
-  const canRestore = data !== undefined && latestBackup !== undefined && !snapshot.busy && !snapshot.loading
+    && snapshot.selectedContext !== current && selectedEffective && !snapshot.busy && !snapshot.loading
+  const canRestore = data !== undefined && latestBackup !== undefined && selectedEffective && !snapshot.busy && !snapshot.loading
+
+  /** Whether a cluster is the record-active and verifiably effective one. */
+  const clusterState = (cluster: KubeClusterSummary): { active: boolean; effective: boolean } => {
+    const active = clusterIsActive(cluster, activation)
+    const effective = active && (activation === undefined ? true : activation.effective)
+    return { active, effective }
+  }
 
   const removeCluster = async (): Promise<void> => {
     const cluster = selectedCluster
@@ -157,6 +252,54 @@ export function KubePanel({ controller, api }: KubePanelProps) {
       await loadClusters()
     } catch (cause) {
       if (mountedRef.current) failure(cause)
+    } finally {
+      if (mountedRef.current) controller.setBusy(false)
+    }
+  }
+
+  /** Remove the terminal activation and refresh every projection. */
+  const deactivate = async (): Promise<void> => {
+    const fresh = controller.getSnapshot()
+    const status = fresh.activation
+    const id = fresh.clusterId
+    if (!window.confirm(tt('activation.deactivateConfirm', { profile: status?.profile?.path ?? '' }))) return
+    controller.setBusy(true)
+    try {
+      await api.deactivate(status?.profile?.snapshot !== undefined ? { profile: status.profile.snapshot } : {})
+      if (mountedRef.current) setNotice(tt('activation.deactivated'))
+      await loadClusters()
+      if (id !== undefined) {
+        await loadActivation(id)
+        await loadContexts(id)
+      }
+    } catch (cause) {
+      if (mountedRef.current) failure(cause)
+    } finally {
+      if (mountedRef.current) controller.setBusy(false)
+    }
+  }
+
+  /** Activate the selected cluster; the dialog turns failures into inline copy. */
+  const submitActivate = async (effector: KubeActivationEffector): Promise<void> => {
+    const fresh = controller.getSnapshot()
+    const cluster = fresh.clusters.find(candidate => candidate.id === fresh.clusterId)
+    const status = fresh.activation
+    if (cluster === undefined || status === undefined) throw new Error(tt('detail.loading'))
+    controller.setBusy(true)
+    try {
+      const result = await api.activate({
+        id: cluster.id,
+        effector,
+        ...(effector === 'shell-profile' && status.profile?.snapshot !== undefined ? { profile: status.profile.snapshot } : {}),
+      })
+      if (mountedRef.current) {
+        setNotice(effector === 'manual'
+          ? tt('activation.manualSuccess')
+          : tt('activation.success', { profile: result.profile?.path ?? status.profile?.path ?? '' }))
+      }
+      await loadClusters()
+      await loadActivation(cluster.id)
+      await loadContexts(cluster.id)
     } finally {
       if (mountedRef.current) controller.setBusy(false)
     }
@@ -200,7 +343,17 @@ export function KubePanel({ controller, api }: KubePanelProps) {
   const handleStale = (): void => {
     setNotice(tt('apply.staleFile'))
     const id = controller.getSnapshot().clusterId
-    if (id !== undefined) void loadContexts(id)
+    if (id !== undefined) {
+      void loadContexts(id)
+      void loadActivation(id)
+    }
+  }
+
+  /** The shell profile changed under us: refresh the activation status. */
+  const handleActivationStale = (): void => {
+    setNotice(tt('activation.staleFile'))
+    const id = controller.getSnapshot().clusterId
+    if (id !== undefined) void loadActivation(id)
   }
 
   const openCreate = (): void => {
@@ -224,6 +377,37 @@ export function KubePanel({ controller, api }: KubePanelProps) {
     setDialog({ kind: 'restore', backup: latestBackup })
   }
 
+  const openActivate = (): void => {
+    if (activation === undefined) return
+    setNotice(undefined)
+    setDialog({ kind: 'activate' })
+  }
+
+  const activationBar = ((): { kind: 'ok' | 'error' | undefined; text: string } => {
+    if (activationError !== undefined) return { kind: 'error', text: activationError.message }
+    if (activation === undefined) return { kind: undefined, text: tt('activation.bar.reading') }
+    if (activation.active) {
+      if (activation.effective) {
+        if (activation.effector === 'manual') {
+          return {
+            kind: 'ok',
+            text: tt('activation.bar.manual', { cluster: activation.clusterName ?? activation.clusterId ?? '' }),
+          }
+        }
+        return {
+          kind: 'ok',
+          text: tt('activation.bar.active', {
+            cluster: activation.clusterName ?? activation.clusterId ?? '',
+            profile: activation.profile?.path ?? '',
+          }),
+        }
+      }
+      return { kind: 'error', text: tt('activation.bar.drift', { reason: driftText(activation.drift) }) }
+    }
+    if (!activation.supported) return { kind: undefined, text: tt('activation.bar.unsupported') }
+    return { kind: undefined, text: tt('activation.bar.inactive') }
+  })()
+
   return (
     <div className={css.panel} data-dsh-plugin="kube">
       <aside className={css.sidebar} data-dsh-part="cluster-list">
@@ -237,31 +421,54 @@ export function KubePanel({ controller, api }: KubePanelProps) {
           ? <p className={css.hint}>{tt('clusters.empty')}</p>
           : (
             <div className={css.clusterList}>
-              {snapshot.clusters.map(cluster => (
-                <button
-                  key={cluster.id}
-                  type="button"
-                  className={css.clusterItem}
-                  data-cluster={cluster.id}
-                  data-active={cluster.id === clusterId ? '' : undefined}
-                  aria-pressed={cluster.id === clusterId}
-                  title={dotTitleOf(cluster)}
-                  onClick={() => { setNotice(undefined); controller.selectCluster(cluster.id) }}
-                >
-                  <span className={css.statusDot} data-status={dotOf(cluster)} aria-hidden="true" />
-                  <span className={css.clusterName}>{cluster.name}</span>
-                  <span className={css.clusterContext}>{cluster.currentContext ?? tt('clusters.noCurrent')}</span>
-                  <span className={css.clusterMeta}>
-                    {cluster.contextCount === undefined
-                      ? tt('clusters.status.unknown')
-                      : tt('clusters.contextCount', { count: cluster.contextCount })}
-                  </span>
-                </button>
-              ))}
+              {snapshot.clusters.map(cluster => {
+                const state = clusterState(cluster)
+                return (
+                  <button
+                    key={cluster.id}
+                    type="button"
+                    className={css.clusterItem}
+                    data-cluster={cluster.id}
+                    data-active={cluster.id === clusterId ? '' : undefined}
+                    data-activation={state.active ? (state.effective ? 'effective' : 'drift') : 'inactive'}
+                    aria-pressed={cluster.id === clusterId}
+                    title={dotTitleOf(cluster, activation)}
+                    onClick={() => { setNotice(undefined); controller.selectCluster(cluster.id) }}
+                  >
+                    <span className={css.statusDot} data-status={dotOf(cluster, activation)} aria-hidden="true" />
+                    <span className={css.clusterName}>{cluster.name}</span>
+                    <span className={css.clusterContext}>
+                      {state.effective
+                        ? (cluster.currentContext ?? tt('clusters.noCurrent'))
+                        : state.active ? tt('activation.driftShort') : tt('activation.inactive')}
+                    </span>
+                    <span className={css.clusterMeta}>
+                      {cluster.contextCount === undefined
+                        ? tt('clusters.status.unknown')
+                        : tt('clusters.contextCount', { count: cluster.contextCount })}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           )}
       </aside>
       <section className={css.content} aria-busy={snapshot.loading}>
+        {snapshot.clusters.length > 0 && (
+          <div
+            className={css.banner + ' ' + css.activationBar}
+            data-kind={activationBar.kind}
+            data-dsh-part="activation"
+            role={activationBar.kind === 'error' ? 'alert' : 'status'}
+          >
+            <span className={css.activationText}>{activationBar.text}</span>
+            {activation?.active && (
+              <button type="button" className={css.ghostButton} disabled={snapshot.busy} onClick={() => { void deactivate() }}>
+                {tt('activation.deactivate')}
+              </button>
+            )}
+          </div>
+        )}
         {snapshot.clusters.length === 0
           ? (
             <div className={css.empty} data-dsh-part="empty-state">
@@ -283,17 +490,45 @@ export function KubePanel({ controller, api }: KubePanelProps) {
                     </div>
                     <div className={css.headerMeta}>
                       <span>{tt('detail.currentLabel')}</span>
-                      {current !== undefined
+                      {selectedEffective && current !== undefined
                         ? <span className={css.badge} data-kind="current" data-current-context={current}>{current}</span>
-                        : <span className={css.badge} data-kind="muted">{tt('detail.noCurrent')}</span>}
+                        : (
+                          <span className={css.badge} data-kind="muted">
+                            {selectedEffective
+                              ? tt('detail.noCurrent')
+                              : selectedRecordActive ? tt('activation.driftShort') : tt('activation.inactive')}
+                          </span>
+                        )}
                     </div>
                   </div>
                   <div className={css.actions}>
-                    <button type="button" className={css.ghostButton} disabled={snapshot.loading} onClick={() => { void loadContexts(selectedCluster.id) }}>
+                    {selectedEffective
+                      ? (
+                        <button type="button" className={css.ghostButton} disabled={snapshot.busy} onClick={() => { void deactivate() }}>
+                          {tt('activation.deactivate')}
+                        </button>
+                      )
+                      : (
+                        <button
+                          type="button"
+                          className={css.ghostButton}
+                          data-activation="activate"
+                          disabled={snapshot.busy || activation === undefined}
+                          onClick={openActivate}
+                        >
+                          {selectedRecordActive ? tt('activation.reactivate') : tt('activation.activate')}
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      className={css.ghostButton}
+                      disabled={snapshot.loading}
+                      onClick={() => { void loadContexts(selectedCluster.id); void loadActivation(selectedCluster.id) }}
+                    >
                       {tt('detail.refresh')}
                     </button>
                     <button type="button" className={css.linkButton} onClick={openEdit}>{tt('detail.edit')}</button>
-                    <button type="button" className={css.linkButton} data-danger="" disabled={snapshot.busy} onClick={() => { void removeCluster() }}>
+                    <button type="button" className={css.linkButton} data-danger="" disabled={snapshot.busy || selectedRecordActive} onClick={() => { void removeCluster() }}>
                       {tt('detail.delete')}
                     </button>
                   </div>
@@ -309,6 +544,46 @@ export function KubePanel({ controller, api }: KubePanelProps) {
                   <div className={css.banner}>
                     {tt('detail.warnings', { count: data.warnings.length, first: data.warnings[0]?.message ?? '' })}
                   </div>
+                )}
+                {data !== undefined && fileRows.length > 0 && (
+                  <section className={css.fileList} data-dsh-part="kubeconfig-files">
+                    <div className={css.fileListHead}>
+                      <span className={css.fileListTitle}>{tt('files.title')}</span>
+                      <span className={css.hint}>{tt('files.count', { count: fileRows.length })}</span>
+                    </div>
+                    <div className={css.fileTableWrap}>
+                      <table className={css.table + ' ' + css.fileTable}>
+                        <thead>
+                          <tr>
+                            <th>{tt('files.path')}</th>
+                            <th>{tt('files.status')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {fileRows.map(row => (
+                            <tr key={row.path} data-file={row.path} data-file-status={row.status}>
+                              <td>
+                                <span className={css.filePath}>
+                                  <span className={css.mono}>{row.path}</span>
+                                  {row.effective && (
+                                    <span className={css.badge} data-kind="current">{tt('files.writeTarget')}</span>
+                                  )}
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  className={css.badge}
+                                  data-kind={row.status === 'ok' ? 'ok' : row.status === 'empty-dir' ? 'muted' : 'error'}
+                                >
+                                  {fileStatusText(row.status)}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
                 )}
                 {snapshot.loading && data === undefined
                   ? <div className={css.loading}>{tt('detail.loading')}</div>
@@ -327,7 +602,7 @@ export function KubePanel({ controller, api }: KubePanelProps) {
                         <tbody>
                           {rows.map(row => {
                             const selected = row.name === snapshot.selectedContext
-                            const isCurrent = row.name === current
+                            const isCurrent = selectedEffective && row.name === current
                             return (
                               <tr
                                 key={row.name}
@@ -369,7 +644,9 @@ export function KubePanel({ controller, api }: KubePanelProps) {
                   <button type="button" className={css.ghostButton} disabled={!canRestore} onClick={openRestore}>
                     {tt('actions.restore')}
                   </button>
-                  {rows.length > 0 && <span className={css.hint}>{tt('table.selectHint')}</span>}
+                  {!selectedEffective
+                    ? <span className={css.hint}>{tt('activation.applyHint')}</span>
+                    : (rows.length > 0 && <span className={css.hint}>{tt('table.selectHint')}</span>)}
                 </footer>
               </>
             )}
@@ -383,6 +660,7 @@ export function KubePanel({ controller, api }: KubePanelProps) {
             setDialog(undefined)
             setNotice(undefined)
             void loadClusters(cluster.id)
+            void loadActivation(cluster.id)
           }}
         />
       )}
@@ -408,6 +686,16 @@ export function KubePanel({ controller, api }: KubePanelProps) {
           busy={snapshot.busy}
           onSubmit={submitRestore}
           onStale={handleStale}
+          onClose={() => { setDialog(undefined) }}
+        />
+      )}
+      {dialog?.kind === 'activate' && selectedCluster !== undefined && activation !== undefined && (
+        <ActivationDialog
+          cluster={selectedCluster}
+          status={activation}
+          busy={snapshot.busy}
+          onActivate={submitActivate}
+          onStale={handleActivationStale}
           onClose={() => { setDialog(undefined) }}
         />
       )}

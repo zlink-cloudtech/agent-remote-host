@@ -13,7 +13,7 @@
  * Nothing here touches the filesystem: the Host half owns reads, writes,
  * backups and the stale-file check. This module never imports React.
  */
-import type { KubeBackupInfo, KubeClusterSummary, KubeContextsResult, KubeErrorCode } from '../../protocol.ts'
+import type { KubeActivationStatus, KubeBackupInfo, KubeClusterSummary, KubeContextsResult, KubeErrorCode } from '../../protocol.ts'
 
 /** A failure the panel shows in its error bar. */
 export interface KubePanelError {
@@ -37,6 +37,10 @@ export interface KubePanelSnapshot {
   error?: KubePanelError
   /** Backups of the selected cluster, newest first. */
   backups: readonly KubeBackupInfo[]
+  /** Last terminal activation status read (global, with the selected cluster preview). */
+  activation?: KubeActivationStatus
+  /** Failure of the last activation-status read. */
+  activationError?: KubePanelError
   /** The context row the user selected (apply is enabled when it differs from the current one). */
   selectedContext?: string
   /** Whether an apply/restore/delete is in flight; the actionable controls disable. */
@@ -51,6 +55,8 @@ export class KubePanelController {
   private loading = false
   private error: KubePanelError | undefined
   private backups: readonly KubeBackupInfo[] = []
+  private activation: KubeActivationStatus | undefined
+  private activationError: KubePanelError | undefined
   private selectedContext: string | undefined
   private busy = false
   private listeners = new Set<() => void>()
@@ -164,6 +170,32 @@ export class KubePanelController {
   }
 
   /**
+   * Replace the terminal activation status.
+   * @param activation - the status read for the selected cluster, when any.
+   */
+  setActivation(activation: KubeActivationStatus | undefined): void {
+    this.activation = activation
+    this.activationError = undefined
+    this.commit()
+  }
+
+  /**
+   * Record a failed activation-status read without touching the context view.
+   * @param error - the message and optional wire code.
+   */
+  setActivationError(error: KubePanelError): void {
+    this.activationError = error
+    this.commit()
+  }
+
+  /** Drop the last activation status (for example after a cluster disappears). */
+  clearActivation(): void {
+    this.activation = undefined
+    this.activationError = undefined
+    this.commit()
+  }
+
+  /**
    * Mark a mutating action (apply, restore, delete) as in flight.
    * @param busy - true while the request runs.
    */
@@ -181,6 +213,8 @@ export class KubePanelController {
       loading: this.loading,
       error: this.error,
       backups: this.backups,
+      activation: this.activation,
+      activationError: this.activationError,
       selectedContext: this.selectedContext,
       busy: this.busy,
     }

@@ -6,7 +6,7 @@
 
 import { createServer, request as httpRequest, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -31,6 +31,7 @@ interface Fixture {
   engine: KubeEngine
   clusterId: string
   kubeconfig: string
+  profile: string
   view: unknown
 }
 
@@ -51,10 +52,21 @@ function makeFixture(): Fixture {
   fake.setView(VIEW)
   const kubeconfig = join(dir, 'config')
   writeFileSync(kubeconfig, 'apiVersion: v1\ncurrent-context: prod\nkind: Config\n', { encoding: 'utf8', mode: 0o600 })
+  const profile = join(dir, '.zshrc')
+  writeFileSync(profile, 'export FOO=1\n', { encoding: 'utf8', mode: 0o600 })
   const store = new ClusterStore(join(dir, 'dsh-kube.json'))
-  const engine = new KubeEngine(store, { kubectlPath: fake.bin, backups: new BackupStore(join(dir, 'backups')) })
+  const engine = new KubeEngine(store, {
+    kubectlPath: fake.bin,
+    backups: new BackupStore(join(dir, 'backups')),
+    home: dir,
+    shellProfilePath: profile,
+    profileBackups: join(dir, 'profile-backups'),
+    env: { SHELL: '/bin/zsh' },
+    platform: 'darwin',
+  })
   const cluster = store.create({ name: 'prod', kubeconfigPaths: [kubeconfig] })
-  return { dir, store, engine, clusterId: cluster.id, kubeconfig, view: VIEW }
+  store.setActivation({ clusterId: cluster.id, effector: 'manual', files: [kubeconfig], activatedAt: Date.now() })
+  return { dir, store, engine, clusterId: cluster.id, kubeconfig, profile, view: VIEW }
 }
 
 /** Start one HTTP server dispatching the exact-path routes. */
@@ -155,11 +167,11 @@ describe('admission fence', () => {
     expect(built.every(route => route.auth === 'anonymous')).toBe(true)
   })
 
-  it('exposes exactly the six documented paths and nothing for resources or logs', () => {
+  it('exposes exactly the nine documented paths and nothing for resources or logs', () => {
     const built = routes()
     const paths = built.map(route => route.path).sort()
     expect(paths).toEqual([...Object.values(KUBE_API)].sort())
-    expect(paths).toHaveLength(6)
+    expect(paths).toHaveLength(9)
     for (const forbidden of ['/api/dsh-kube/pods', '/api/dsh-kube/logs', '/api/dsh-kube/describe', '/api/dsh-kube/exec']) {
       expect(paths).not.toContain(forbidden)
     }
@@ -333,6 +345,70 @@ describe('read / switch / undo over HTTP', () => {
     })
     expect(reply.status).toBe(400)
     expect(reply.json.code).toBe('E_INVALID_INPUT')
+  })
+})
+
+describe('activation', () => {
+  let fixture: Fixture
+  let server: { port: number; close: () => Promise<void> }
+
+  beforeAll(async () => {
+    fixture = makeFixture()
+    server = await serve(makeRoutes({ store: fixture.store, engine: fixture.engine }))
+  })
+
+  afterAll(async () => { await server.close() })
+
+  it('reports the manual activation and previews the requested cluster', async () => {
+    const result = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
+    expect(result.status).toBe(200)
+    const activation = result.json.activation as Record<string, unknown>
+    expect(activation.active).toBe(true)
+    expect(activation.effective).toBe(true)
+    expect(activation.effector).toBe('manual')
+    expect(activation.files).toEqual([fixture.kubeconfig])
+  })
+
+  it('activates in the shell profile and deactivates with the profile snapshot', async () => {
+    const before = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
+    const snapshot = (before.json.activation as { profile: { snapshot: unknown } }).profile.snapshot
+    const activated = await call(server.port, 'POST', KUBE_API.activate, {
+      id: fixture.clusterId,
+      effector: 'shell-profile',
+      profile: snapshot,
+    })
+    expect(activated.status).toBe(200)
+    expect((activated.json.activation as Record<string, unknown>).effective).toBe(true)
+    expect(readFileSync(fixture.profile, 'utf8')).toContain('# >>> dsh-kube active cluster (v1) >>>')
+
+    const after = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
+    const nextSnapshot = (after.json.activation as { profile: { snapshot: unknown } }).profile.snapshot
+    const deactivated = await call(server.port, 'POST', KUBE_API.deactivate, { profile: nextSnapshot })
+    expect(deactivated.status).toBe(200)
+    expect((deactivated.json.activation as Record<string, unknown>).active).toBe(false)
+    expect(readFileSync(fixture.profile, 'utf8')).toBe('export FOO=1\n')
+  })
+
+  it('refuses a stale profile snapshot instead of overwriting it', async () => {
+    const before = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
+    const snapshot = (before.json.activation as { profile: { snapshot: unknown } }).profile.snapshot
+    writeFileSync(fixture.profile, 'export FOO=1\n# external\n')
+    const result = await call(server.port, 'POST', KUBE_API.activate, {
+      id: fixture.clusterId,
+      effector: 'shell-profile',
+      profile: snapshot,
+    })
+    expect(result.status).toBe(409)
+    expect(result.json.code).toBe('E_STALE_FILE')
+    expect(readFileSync(fixture.profile, 'utf8')).toBe('export FOO=1\n# external\n')
+  })
+
+  it('refuses to delete the active cluster', async () => {
+    const activated = await call(server.port, 'POST', KUBE_API.activate, { id: fixture.clusterId, effector: 'manual' })
+    expect(activated.status).toBe(200)
+    const removed = await call(server.port, 'DELETE', KUBE_API.cluster + '?id=' + fixture.clusterId)
+    expect(removed.status).toBe(409)
+    expect(removed.json.code).toBe('E_CLUSTER_ACTIVE')
   })
 })
 

@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KubeApi, KubeApiError } from '../src/client/api.ts'
 import { KubePanelController } from '../src/client/panel/controller.ts'
 import { KubePanel } from '../src/client/panel/KubePanel.tsx'
-import type { KubeBackupInfo, KubeClusterSummary, KubeContextsResult, KubeSnapshot } from '../src/protocol.ts'
+import type { KubeActivationStatus, KubeBackupInfo, KubeClusterSummary, KubeContextsResult, KubeSnapshot } from '../src/protocol.ts'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -33,11 +33,12 @@ function cluster(id: string, name: string, extra: Partial<KubeClusterSummary> = 
     createdAt: 1,
     updatedAt: 1,
     status: { kind: 'ok' },
+    active: false,
     ...extra,
   }
 }
 
-const PROD = cluster('k-1', 'prod-shanghai', { currentContext: 'prod-sh', contextCount: 2, writeTarget: SNAPSHOT.writeTarget })
+const PROD = cluster('k-1', 'prod-shanghai', { currentContext: 'prod-sh', contextCount: 2, writeTarget: SNAPSHOT.writeTarget, active: true })
 const STAGING = cluster('k-2', 'staging', { currentContext: 'stage', contextCount: 1 })
 
 const BACKUPS: KubeBackupInfo[] = [
@@ -48,6 +49,7 @@ const BACKUPS: KubeBackupInfo[] = [
 function prodView(): KubeContextsResult {
   return {
     cluster: PROD,
+    active: true,
     current: 'prod-sh',
     contexts: [
       { name: 'prod-sh', cluster: 'sh-prod', user: 'admin', namespace: 'default' },
@@ -63,6 +65,7 @@ function prodView(): KubeContextsResult {
 function stagingView(): KubeContextsResult {
   return {
     cluster: STAGING,
+    active: false,
     current: 'stage',
     contexts: [{ name: 'stage', cluster: 'sh-stage', user: 'deploy', namespace: 'apps' }],
     writeTarget: '/home/u/.kube/staging.yaml',
@@ -78,6 +81,34 @@ interface Capabilities {
   useContext: (request: unknown) => Promise<unknown>
   restore: (request: unknown) => Promise<unknown>
   deleteCluster: (id: string) => Promise<void>
+  activationStatus: (id?: string) => Promise<KubeActivationStatus>
+  activate: (request: unknown) => Promise<KubeActivationStatus>
+  deactivate: (request: unknown) => Promise<KubeActivationStatus>
+}
+
+/** The activation status the fake Host reports for one cluster. */
+function effectiveStatus(id = 'k-1'): KubeActivationStatus {
+  const active = id === 'k-1'
+  return {
+    active,
+    effective: active,
+    ...(active ? { clusterId: 'k-1', clusterName: 'prod-shanghai', effector: 'shell-profile' } : {}),
+    supported: true,
+    profile: {
+      path: '/home/u/.zshrc',
+      target: '/home/u/.zshrc',
+      shell: 'zsh',
+      source: 'configured',
+      exists: true,
+      readable: true,
+      writable: true,
+      snapshot: { path: '/home/u/.zshrc', mtimeMs: 1, size: 10, sha256: 'b'.repeat(64) },
+    },
+    files: [SNAPSHOT.writeTarget],
+    exportValue: SNAPSHOT.writeTarget,
+    exportLine: "export KUBECONFIG='/home/u/.kube/config'",
+    existingKubeconfigLine: 3,
+  }
 }
 
 /** A fake API client whose every method can be overridden per test. */
@@ -93,6 +124,9 @@ function makeApi(overrides: Partial<Capabilities> = {}): KubeApi {
     })),
     restore: vi.fn(async () => ({ current: 'prod-old' })),
     deleteCluster: vi.fn(async () => undefined),
+    activationStatus: vi.fn(async (id?: string) => effectiveStatus(id ?? 'k-1')),
+    activate: vi.fn(async (request: unknown) => effectiveStatus((request as { id: string }).id)),
+    deactivate: vi.fn(async () => ({ ...effectiveStatus('k-1'), active: false, effective: false })),
   }
   return { ...base, ...overrides } as unknown as KubeApi
 }
@@ -138,7 +172,7 @@ function rowOf(container: HTMLElement, name: string): HTMLTableRowElement {
 
 /** Every context row name, in render order. */
 function rowNames(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('tbody tr')].map(row => row.getAttribute('data-context') ?? '')
+  return [...container.querySelectorAll('tbody tr[data-context]')].map(row => row.getAttribute('data-context') ?? '')
 }
 
 async function click(element: HTMLElement | undefined): Promise<void> {
@@ -157,6 +191,9 @@ describe('KubePanel list and table', () => {
     expect(items[0]?.getAttribute('data-active')).toBe('')
     expect(container.textContent).toContain('prod-shanghai')
     expect(container.textContent).toContain('2 个 context')
+    // The dot is activation state, not kubeconfig read health.
+    const dots = [...container.querySelectorAll('[data-cluster] [data-status]')]
+    expect(dots.map(dot => dot.getAttribute('data-status'))).toEqual(['ok', 'inactive'])
 
     // Right pane: the write target, the current-context badge and every row.
     expect(container.textContent).toContain('/home/u/.kube/config')
@@ -164,6 +201,36 @@ describe('KubePanel list and table', () => {
     expect(rowNames(container)).toEqual(['prod-sh', 'prod-bj'])
     expect(container.textContent).toContain('sh-prod')
     expect(container.textContent).toContain('default')
+  })
+
+  it('lists kubeconfig files with a status column', async () => {
+    const api = makeApi({
+      readContexts: vi.fn(async () => {
+        const view = prodView()
+        view.warnings = [{ code: 'missing-path', message: 'kubeconfig path does not exist: /home/u/missing.yaml', path: '/home/u/missing.yaml' }]
+        view.snapshot = {
+          ...view.snapshot,
+          files: [
+            ...view.snapshot.files,
+            { path: '/home/u/extra.yaml', mtimeMs: 1, size: 7, sha256: 'c'.repeat(64) },
+          ],
+        }
+        return view
+      }),
+    })
+    const container = await renderPanel(api)
+
+    const files = [...container.querySelectorAll('[data-file]')].map(row => [
+      row.getAttribute('data-file'),
+      row.getAttribute('data-file-status'),
+    ])
+    expect(files).toEqual([
+      ['/home/u/.kube/config', 'ok'],
+      ['/home/u/extra.yaml', 'ok'],
+      ['/home/u/missing.yaml', 'missing'],
+    ])
+    expect(container.textContent).toContain('生效文件')
+    expect(container.textContent).toContain('缺失')
   })
 
   it('marks the current context row and pre-selects it, so apply starts disabled', async () => {
@@ -199,6 +266,45 @@ describe('KubePanel list and table', () => {
     expect(vi.mocked(api.readContexts)).toHaveBeenLastCalledWith('k-2')
     expect(rowNames(container)).toEqual(['stage'])
     expect(container.textContent).toContain('sh-stage')
+  })
+
+  it('shows an inactive cluster without a current and disables apply', async () => {
+    const api = makeApi({
+      listClusters: vi.fn(async () => [{ ...PROD, active: false }, STAGING]),
+      activationStatus: vi.fn(async () => ({ ...effectiveStatus('k-1'), active: false, effective: false })),
+    })
+    const container = await renderPanel(api)
+
+    expect(container.textContent).toContain('未激活')
+    expect(container.querySelector('[data-current-context]')).toBeNull()
+    expect(buttonOf(container, '应用到选中 context')?.disabled).toBe(true)
+    await click(buttonOf(container, '激活到终端'))
+    expect(container.textContent).toContain('激活「prod-shanghai」到终端')
+  })
+
+  it('shows activation drift and offers reactivation', async () => {
+    const api = makeApi({
+      activationStatus: vi.fn(async () => ({ ...effectiveStatus('k-1'), effective: false, drift: 'missing-block' as const })),
+    })
+    const container = await renderPanel(api)
+
+    expect(container.textContent).toContain('终端激活异常')
+    expect(container.querySelector('[data-current-context]')).toBeNull()
+    expect(buttonOf(container, '应用到选中 context')?.disabled).toBe(true)
+    expect(buttonOf(container, '重新激活')).toBeDefined()
+    expect(container.querySelector('[data-cluster="k-1"] [data-status]')?.getAttribute('data-status')).toBe('error')
+  })
+
+  it('deactivates the terminal activation after confirmation', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const api = makeApi()
+    const container = await renderPanel(api)
+
+    await click(buttonOf(container, '停用终端激活'))
+    await flush()
+    expect(api.deactivate).toHaveBeenCalled()
+    expect(container.textContent).toContain('已停用终端激活')
+    confirm.mockRestore()
   })
 
   it('a late response for the cluster the user left cannot overwrite the new one', async () => {

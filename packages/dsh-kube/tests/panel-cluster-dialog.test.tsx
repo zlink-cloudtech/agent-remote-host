@@ -22,6 +22,7 @@ function cluster(extra: Partial<KubeClusterSummary> = {}): KubeClusterSummary {
     description: '生产',
     createdAt: 1,
     updatedAt: 1,
+    active: false,
     ...extra,
   }
 }

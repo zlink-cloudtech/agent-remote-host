@@ -451,6 +451,11 @@ interface DshKubeService {
 | AE-14 | 保真写入 | 切换后只有 `current-context` 行变化：注释、自定义字段、键顺序、CRLF 全部保持 |
 | AE-15 | 写入安全 | 重复 `current-context` / 结构异常 → `E_WRITE_UNSAFE`，文件未被修改，提示改用 writer=kubectl |
 
+## 取代（2026-12-04）
+
+[终端激活 PRD](../2026-12-04/2026-12-04-prd-kube-terminal-activation.md) 取代本文 §4.2 的“状态点 =
+文件正常/缺失/解析失败”：状态点改为激活状态，文件健康度移到详情页文件列表的状态列（详见新 PRD）。
+
 ## 12. 里程碑
 
 | 阶段 | 内容 | 完成定义 |

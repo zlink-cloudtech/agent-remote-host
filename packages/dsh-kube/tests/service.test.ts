@@ -20,6 +20,7 @@ interface ClusterSummary {
   contextCount?: number
   writeTarget?: string
   status?: { kind: 'ok' }
+  active: boolean
 }
 
 /** A stub engine recording what the service face forwards. */
@@ -73,12 +74,13 @@ const summary: ClusterSummary = {
   contextCount: 2,
   writeTarget: '/home/user/.kube/prod.yaml',
   status: { kind: 'ok' },
+  active: true,
 }
 
 describe('contract constants', () => {
   it('publishes the agreed service name and version', () => {
     expect(DSH_KUBE_SERVICE).toBe('dshKube')
-    expect(DSH_KUBE_API_VERSION).toBe(1)
+    expect(DSH_KUBE_API_VERSION).toBe(2)
   })
 })
 
@@ -90,12 +92,13 @@ describe('clusters projection', () => {
     expect(service.clusters.list()).toEqual([{
       id: 'k-11111111',
       name: 'prod',
+      active: true,
       currentContext: 'prod-sh',
       contexts: ['prod-sh', 'prod-bj'],
     }])
     // The panel-only fields never cross the service boundary.
     const serialized = JSON.stringify(service.clusters.list())
-    for (const forbidden of ['kubeconfig', 'kubeconfigPaths', 'writeTarget', 'path', 'description', 'createdAt', 'status']) {
+    for (const forbidden of ['kubeconfig', 'kubeconfigPaths', 'writeTarget', 'path', 'profile', 'export', 'description', 'createdAt', 'status']) {
       expect(serialized, forbidden).not.toContain(forbidden)
     }
   })
@@ -104,7 +107,7 @@ describe('clusters projection', () => {
     const { currentContext: _currentContext, ...withoutContext } = summary
     const service = createKubeService(engineOf(new StubEngine([withoutContext], {})))
     const [cluster] = service.clusters.list()
-    expect(cluster).toEqual({ id: 'k-11111111', name: 'prod', contexts: [] })
+    expect(cluster).toEqual({ id: 'k-11111111', name: 'prod', active: true, contexts: [] })
     expect('currentContext' in cluster).toBe(false)
     expect('contexts' in cluster).toBe(true)
   })
@@ -114,6 +117,7 @@ describe('clusters projection', () => {
     expect(service.clusters.find('k-11111111')).toEqual({
       id: 'k-11111111',
       name: 'prod',
+      active: true,
       currentContext: 'prod-sh',
       contexts: ['prod-sh'],
     })

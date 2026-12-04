@@ -52,7 +52,13 @@ function makeFixture(register = true): Fixture & { clusterId: string } {
     backups: new BackupStore(join(dir, 'backups')),
     home: dir,
   })
-  const clusterId = register ? store.create({ name: 'prod', kubeconfigPaths: [kubeconfig] }).id : ''
+  const cluster = register ? store.create({ name: 'prod', kubeconfigPaths: [kubeconfig] }) : undefined
+  if (cluster !== undefined) {
+    // Existing apply/restore tests run against an activated (manual) cluster;
+    // activation itself is covered by the activation tests.
+    store.setActivation({ clusterId: cluster.id, effector: 'manual', files: [kubeconfig], activatedAt: Date.now() })
+  }
+  const clusterId = cluster?.id ?? ''
   return { dir, fake, kubeconfig, store, engine, clusterId }
 }
 
@@ -243,6 +249,7 @@ describe('apply', () => {
     const { engine, clusterId, dir, store } = makeFixture()
     const cluster = store.create({ name: 'broken', kubeconfigPaths: [join(dir, 'config')] })
     void clusterId
+    store.setActivation({ clusterId: cluster.id, effector: 'manual', files: [join(dir, 'config')], activatedAt: Date.now() })
     rmSync(join(dir, 'config'))
     expect(await codeOf(engine.apply(cluster.id, 'staging'))).toBe('E_NO_KUBECONFIG')
   })
