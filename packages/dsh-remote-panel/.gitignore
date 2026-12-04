@@ -1,0 +1,7 @@
+node_modules/
+lib/
+
+# Generated copies of shared/** (scripts/sync-shared.mjs). Rebuilt by
+# `pnpm build` (or `pnpm sync-shared`); never commit these files.
+/src/client/telemetry.ts
+/src/client/contract.ts

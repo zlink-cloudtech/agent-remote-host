@@ -11,7 +11,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test && pnpm test:scripts",
-    "test:scripts": "node --test scripts/version.test.mjs",
+    "test:scripts": "node --test scripts/version.test.mjs scripts/sync-shared.test.mjs",
     "typecheck": "pnpm -r typecheck",
     "sync-shared": "node scripts/sync-shared.mjs",
     "sync-shared:check": "node scripts/sync-shared.mjs --check",
