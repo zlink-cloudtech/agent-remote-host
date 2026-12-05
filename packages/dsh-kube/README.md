@@ -96,6 +96,9 @@ profile write.
   the write is refused with `E_STALE_FILE` instead of being overwritten.
 - `kubectl` must be able to parse the file; an unparsable kubeconfig is reported verbatim and the
   switch is disabled for that cluster.
+- Rebuilding the plugin only refreshes the browser half. Restart `dsh web` to load host changes;
+  until then the panel reports the missing host endpoint as a stale build ("restart DSH") instead of
+  claiming the plugin is disabled.
 - No automatic discovery of `~/.kube/config`; register the paths explicitly.
 
 ## Install
