@@ -210,7 +210,7 @@ notes。
 pnpm install
 pnpm -r typecheck
 pnpm -r test
-pnpm -r build
+pnpm build                # 根脚本先整仓 sync-shared，再 pnpm -r build
 pnpm sync-shared:check   # 副本与 shared/ 一致，且均被 git 忽略
 pnpm version:check       # 各包版本是否与根 VERSION 一致
 pnpm check:bundle        # 聚合 bundle 的依赖 / row id / engines 是否对齐
@@ -218,6 +218,8 @@ pnpm check:bundle        # 聚合 bundle 的依赖 / row id / engines 是否对�
 
 - 生成副本不入库：`pnpm -r build/typecheck/test` 与各包 `pnpm --filter ... <task>` 都会
   先跑 `scripts/sync-shared.mjs`（在包目录下只同步本包），干净 clone 无需手工准备。
+  根 `pnpm build` 在转发给 `pnpm -r build` 之前先在仓库根跑一次整仓 sync，覆盖
+  MANIFEST 里尚未被任何包脚本触达的目标，避免漏生成副本。
 - 单包跑：`pnpm --filter @zlink-cloudtech/dsh-<cap> <task>`（`test` / `typecheck` /
   `build`）；各包的具体命令与用例说明以该包 `AGENTS.md` 为准。
 - TypeScript ESM，Node `^24.22.3 || >=26.13.1`，pnpm `12.23.0`；类型用 `tsgo --noEmit`

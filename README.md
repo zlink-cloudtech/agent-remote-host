@@ -61,7 +61,7 @@ scripts/             sync-shared.mjs 等仓库脚本
 pnpm install
 pnpm -r typecheck
 pnpm -r test
-pnpm -r build
+pnpm build               # 先整仓 sync-shared，再 pnpm -r build
 pnpm sync-shared:check   # 校验生成副本与 shared/ 一致，且均被 .gitignore 忽略
 pnpm version:check       # 校验各包版本与根 VERSION 一致
 pnpm check:bundle        # 校验聚合 bundle 的依赖 / row id / engines 对齐
@@ -69,7 +69,7 @@ pnpm check:bundle        # 校验聚合 bundle 的依赖 / row id / engines 对�
 
 `shared/**` 是唯一事实源：各包 `src/` 下的生成副本被 .gitignore 忽略，`build` /
 `typecheck` / `test` 入口会先按包重建，干净 clone 无需手工准备；改共享逻辑只改
-`shared/`，然后重跑 `pnpm build`（或 `pnpm sync-shared`）。
+`shared/`，然后重跑 `pnpm build`（它会先在根跑一次整仓 sync，再逐包构建）。
 
 真实 sshd 的 SFTP 测试会启动 `/usr/sbin/sshd`；在 DSH 沙箱内跑测试时，macOS 的
 sshd 沙箱初始化会被拒绝（`sandbox_init: Operation not permitted`），这类测试需要

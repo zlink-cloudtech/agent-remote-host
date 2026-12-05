@@ -9,7 +9,7 @@
     "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
-    "build": "pnpm -r build",
+    "build": "node scripts/sync-shared.mjs && pnpm -r build",
     "test": "pnpm -r test && pnpm test:scripts",
     "test:scripts": "node --test scripts/version.test.mjs scripts/sync-shared.test.mjs scripts/check-bundle.test.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
