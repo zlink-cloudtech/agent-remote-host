@@ -12,6 +12,7 @@
 
 ```
 .agents/notes/        需求与设计记录：feat/<YYYY-MM-DD>/<YYYY-MM-DD>-{prd,plan}-<slug>.md
+.github/workflows/    CI（lint → build → test）与 tag / 手动 Release（npm 发布）
 packages/
   dsh-ssh/            SSH 能力包：主机管理 / 终端 / SFTP / 端口转发 / 集群执行
   dsh-kube/           Kubernetes context 管理能力包（只切换 context，不连集群）
@@ -208,6 +209,7 @@ notes。
 
 ```sh
 pnpm install
+pnpm lint                 # 等价于 CI 的 lint job：typecheck + 三项一致性校验
 pnpm -r typecheck
 pnpm -r test
 pnpm build                # 根脚本先整仓 sync-shared，再 pnpm -r build
@@ -220,6 +222,12 @@ pnpm check:bundle        # 聚合 bundle 的依赖 / row id / engines 是否对�
   先跑 `scripts/sync-shared.mjs`（在包目录下只同步本包），干净 clone 无需手工准备。
   根 `pnpm build` 在转发给 `pnpm -r build` 之前先在仓库根跑一次整仓 sync，覆盖
   MANIFEST 里尚未被任何包脚本触达的目标，避免漏生成副本。
+- CI 与发布：`.github/workflows/ci.yml` 在 PR 与 main push 跑 lint → build → test；test
+  固定 macOS runner，并先检查 `/usr/sbin/sshd`，保证真实 sshd 用例不会静默跳过。
+  `.github/workflows/release.yml` 由 tag `v*.*.*` 或手动 dispatch（输入 `vX.Y.Z`）触发：
+  校验 tag = `vVERSION`、`pnpm version:check`、`pnpm build`，把 npm 上尚不存在的版本
+  按依赖拓扑发布（`NPM_TOKEN`，同版本跳过），最后创建 GitHub Release。发布只在 release
+  workflow 发生；main 的 CI 绿是发布前提，release 不重复跑 lint/test。
 - 单包跑：`pnpm --filter @zlink-cloudtech/dsh-<cap> <task>`（`test` / `typecheck` /
   `build`）；各包的具体命令与用例说明以该包 `AGENTS.md` 为准。
 - TypeScript ESM，Node `^24.22.3 || >=26.13.1`，pnpm `12.23.0`；类型用 `tsgo --noEmit`
@@ -242,9 +250,9 @@ pnpm check:bundle        # 聚合 bundle 的依赖 / row id / engines 是否对�
   手改单个 `package.json` 会让 `pnpm version:check` 失败。
 - 改了 client 半区要在运行中的 Web GUI（`http://127.0.0.1:3080`）刷新验证；只有同时在
   DSH checkout 里跑 `pnpm run dev:web` 时 client 插件才会热更新，其余情况需重新构建。
-- 提交前 `test` / `typecheck` / `build` / `sync-shared:check` / `version:check` / `check:bundle`
-  全绿；不要提交 `node_modules`、`lib/` 构建产物、生成副本或本地数据文件（根与各包的
-  `.gitignore` 已覆盖）。
+- 提交前 `lint` / `test` / `build` 全绿（`lint` 已包含 `typecheck` / `sync-shared:check` /
+  `version:check` / `check:bundle`）；不要提交 `node_modules`、`lib/` 构建产物、生成副本或
+  本地数据文件（根与各包的 `.gitignore` 已覆盖）。
 
 ## 文档与协作
 
