@@ -1,0 +1,137 @@
+name: Release
+
+run-name: Release ${{ inputs.tag || github.ref_name }}
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release, for example v0.6.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      ref: ${{ steps.resolve.outputs.ref }}
+    steps:
+      - name: Resolve and validate the tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::tag '$tag' must look like vX.Y.Z (for example v0.6.0)"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null; then
+            echo "::error::tag $tag does not exist in $GITHUB_REPOSITORY"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: publish
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Verify the tag matches VERSION
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          version="$(cat VERSION)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match VERSION $version"
+            exit 1
+          fi
+
+      - run: pnpm version:check
+
+      - run: pnpm build
+
+      - name: Publish changed versions to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          filters=()
+          for manifest in packages/*/package.json; do
+            name="$(node -p "require('./$manifest').name")"
+            version="$(node -p "require('./$manifest').version")"
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "::notice::$name@$version is already on npm; skipping"
+            else
+              filters+=(--filter "$name")
+            fi
+          done
+          if [ "${#filters[@]}" -eq 0 ]; then
+            echo "all workspace versions are already published"
+            exit 0
+          fi
+          pnpm -r --sort "${filters[@]}" publish --access public --no-git-checks
+
+  release:
+    name: release
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          fetch-depth: 0
+
+      - name: Verify the tag matches VERSION
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          version="$(cat VERSION)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match VERSION $version"
+            exit 1
+          fi
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"

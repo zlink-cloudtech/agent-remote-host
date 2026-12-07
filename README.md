@@ -59,6 +59,7 @@ scripts/             sync-shared.mjs 等仓库脚本
 
 ```sh
 pnpm install
+pnpm lint                # typecheck + 生成副本 / 版本 / bundle 一致性（CI 的 lint job）
 pnpm -r typecheck
 pnpm -r test
 pnpm build               # 先整仓 sync-shared，再 pnpm -r build
@@ -92,6 +93,15 @@ pnpm version:release --no-git patch    # 只改版本文件，不提交、不打
 `VERSION` 与所有 `package.json`，然后只提交这些版本文件（`chore: release vX.Y.Z`）
 并打 annotated tag `vX.Y.Z`。脚本**不 push**，也**不自动回滚**部分完成的步骤；
 `git push --follow-tags` 由人执行。
+
+推送 tag 会触发 `Release` workflow：校验 tag 与 `VERSION` 一致 → `pnpm build` → 把四个包
+发布到 npm（已存在的同版本跳过）→ 创建 GitHub Release。首次使用前需在仓库 secrets 配置
+`NPM_TOKEN`（建议用 Automation / Granular token，避免 OTP 交互），且 token 对
+`@zlink-cloudtech` scope 有 publish 权限。需要重跑时，在 Actions → Release → Run workflow
+输入 tag（如 `v0.6.0`）。
+
+PR 与 main push 由 `CI` workflow 执行 lint → build → test；test 固定在 macOS runner 上跑，
+以保证真实 sshd 的 SFTP 用例实际执行。
 
 ## 约定
 
