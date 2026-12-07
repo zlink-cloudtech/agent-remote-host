@@ -1,6 +1,6 @@
 {
   "name": "@zlink-cloudtech/dsh-remote",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "One install for the remote shell and its SSH and Kubernetes capabilities: a distribution bundle that mounts @zlink-cloudtech/dsh-remote-panel, dsh-ssh and dsh-kube together. It has no runtime logic of its own — the patch and the dependencies are the whole package.",
   "icon": "icon.svg",
   "type": "module",
