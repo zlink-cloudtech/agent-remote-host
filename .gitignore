@@ -6,3 +6,6 @@ lib/
 # Local acceptance scratch (one-off DSH_HOME, fixtures, screenshots).
 .dev-home/
 .pnpm-store/
+
+# One-off DSH_HOME for plugin acceptance (global AGENTS.md).
+.dsh-dev-*/
