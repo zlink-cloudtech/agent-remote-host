@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已实现（分支 `feat/host-copy-from`）；验收记录见 PRD §6 |
+| 状态 | 已实现（PR #5，分支 `feat/host-copy-from`）；验收记录见 PRD §6 |
 | 日期 | 2026-12-14 |
 | 需求 | [2026-12-14-prd-host-copy-from.md](./2026-12-14-prd-host-copy-from.md) |
 | 范围 | `HostFormDialog` 新增模式下拉取主机列表并套用非机密字段；locale / README / AGENTS 同步 |
