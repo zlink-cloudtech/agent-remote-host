@@ -3,6 +3,8 @@
  * a centered card; Escape and backdrop clicks close it. Passwords and
  * passphrases are never pre-filled. The browser-only panel summary includes
  * the key path solely to match a managed key; passphrases resolve Host-side.
+ * In create mode a "copy from" picker fills the non-secret fields from one
+ * existing host; credentials never reach the browser, so they are not copied.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { SshApi } from '../api.ts'
@@ -76,6 +78,11 @@ export function HostFormDialog({ api, editing, onClose, onSaved }: HostFormDialo
   const [keys, setKeys] = useState<SshKeySummary[] | null>(null)
   const [keysError, setKeysError] = useState<string | null>(null)
   const keySelectionTouched = useRef(false)
+  /** Hosts a new entry can copy non-secret fields from (create mode only). */
+  const [sources, setSources] = useState<SshPanelHostSummary[] | null>(null)
+  const [sourcesError, setSourcesError] = useState<string | null>(null)
+  /** Alias of the host the form was last filled from ('' = none). */
+  const [copyFrom, setCopyFrom] = useState('')
 
   // Escape closes the dialog.
   useEffect(() => {
@@ -102,6 +109,21 @@ export function HostFormDialog({ api, editing, onClose, onSaved }: HostFormDialo
     return () => { cancelled = true }
   }, [api])
 
+  // The picker lists every configured host, so the list is fetched here rather
+  // than handed down from the hosts tab, whose list is filtered by the current
+  // search text. Editing a stored entry never offers it: a copied entry cannot
+  // preserve the "blank keeps the stored secret" rule of the edit form.
+  useEffect(() => {
+    if (editing != null) return
+    let cancelled = false
+    void api.listHosts().then(list => {
+      if (!cancelled) setSources(list)
+    }, cause => {
+      if (!cancelled) setSourcesError(errorMessage(cause))
+    })
+    return () => { cancelled = true }
+  }, [api, editing])
+
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void => {
     setForm(prev => ({ ...prev, [key]: value }))
   }
@@ -114,6 +136,41 @@ export function HostFormDialog({ api, editing, onClose, onSaved }: HostFormDialo
       managedKeyId: selected?.id ?? '',
       keyPath: selected?.path ?? previous.keyPath,
       passphrase: '',
+    }))
+  }
+
+  /**
+   * Fill the form from an existing host: only the fields the browser
+   * projection carries are copied. Passwords, passphrases and agent paths stay
+   * Host-side, so their inputs are cleared and the user re-enters them — the
+   * password check on save still applies. The alias stays the user's input, and
+   * the managed-key match is suppressed so a copied path is a custom path until
+   * the user explicitly picks the managed key (no stored passphrase is applied
+   * behind their back).
+   */
+  const applySource = (alias: string): void => {
+    setCopyFrom(alias)
+    const source = sources?.find(candidate => candidate.alias === alias)
+    if (source === undefined) return
+    keySelectionTouched.current = true
+    setForm(previous => ({
+      ...previous,
+      host: source.host,
+      port: String(source.port),
+      user: source.user,
+      authKind: source.auth,
+      keyPath: source.auth === 'key' ? source.keyPath ?? '' : '',
+      managedKeyId: '',
+      passphrase: '',
+      password: '',
+      agentPath: '',
+      proxyJump: source.proxyJump.join(', '),
+      proxyCommand: source.proxyCommand ?? '',
+      forwardAgent: source.forwardAgent,
+      description: source.description ?? '',
+      environment: source.environment ?? '',
+      tags: source.tags.join(', '),
+      location: source.location ?? '',
     }))
   }
 
@@ -192,10 +249,38 @@ export function HostFormDialog({ api, editing, onClose, onSaved }: HostFormDialo
     }
   }
 
+  const copyHint = sourcesError !== null
+    ? tt('form.copyFrom.error', { error: sourcesError })
+    : sources === null
+      ? tt('common.loading')
+      : sources.length === 0
+        ? tt('form.copyFrom.empty')
+        : copyFrom !== ''
+          ? tt('form.copyFrom.filled', { alias: copyFrom })
+          : tt('form.copyFrom.hint')
+
   return (
     <div className={css.modalBackdrop} onClick={onClose}>
       <div className={css.modal} role="dialog" aria-modal="true" onClick={event => { event.stopPropagation() }}>
         <h3 className={css.modalTitle}>{editing != null ? tt('form.title.edit', { alias: editing.alias }) : tt('form.title.create')}</h3>
+        {editing == null && (
+          <label className={css.field}>
+            <span className={css.fieldLabel}>{tt('form.copyFrom')}</span>
+            <select
+              className={css.input}
+              aria-label={tt('form.copyFrom')}
+              value={copyFrom}
+              disabled={sources === null || sources.length === 0}
+              onChange={event => { applySource(event.target.value) }}
+            >
+              <option value="">{tt('form.copyFrom.none')}</option>
+              {(sources ?? []).map(source => (
+                <option key={source.alias} value={source.alias}>{source.alias} — {source.user}@{source.host}:{source.port}</option>
+              ))}
+            </select>
+            <span className={css.hint}>{copyHint}</span>
+          </label>
+        )}
         <div className={css.formRow}>
           <label className={css.field}>
             <span className={css.fieldLabel}>{tt('form.alias')}</span>

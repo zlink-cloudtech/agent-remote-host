@@ -247,3 +247,163 @@ describe('HostFormDialog editing auth (#1910)', () => {
     expect(payload.location).toBe('')
   })
 })
+
+/** Render the create dialog (no stored host being edited). */
+async function renderCreate(api: SshApi): Promise<HTMLElement> {
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  mountedRoots.push({ root })
+  await act(async () => {
+    root.render(<HostFormDialog api={api} editing={null} onClose={() => undefined} onSaved={() => undefined} />)
+  })
+  return container
+}
+
+/** Pick a source host in the copy-from select. */
+async function chooseSource(container: HTMLElement, alias: string): Promise<void> {
+  const select = container.querySelector('select[aria-label="复制自"]') as HTMLSelectElement | null
+  if (select === null) throw new Error('copy-from select not found')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set?.call(select, alias)
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+/** Read one labelled text input's current value. */
+const inputValue = (container: HTMLElement, label: string): string =>
+  (fieldOf(container, label).querySelector('input') as HTMLInputElement).value
+
+/** The single password field rendered for password auth. */
+const passwordInput = (container: HTMLElement): HTMLInputElement =>
+  container.querySelector('input[type="password"]') as HTMLInputElement
+
+describe('HostFormDialog copy-from on create', () => {
+  it('user picks a source host and the new host carries its non-secret fields', async () => {
+    // Given one configured host with a full non-secret configuration
+    const api = makeApi()
+    vi.mocked(api.listHosts).mockResolvedValue([
+      makeHost('web-01', {
+        host: '10.0.0.5', port: 2222, user: 'deploy', keyPath: '/keys/deploy',
+        proxyJump: ['bastion-1'], forwardAgent: true, environment: 'production',
+        tags: ['web', 'prod'], location: 'dc-1', description: 'web tier',
+      }),
+    ])
+    const container = await renderCreate(api)
+    expect(container.textContent).toContain('web-01 — deploy@10.0.0.5:2222')
+
+    // When the user names the new host and picks web-01 as the source
+    await typeInto(fieldOf(container, '别名').querySelector('input') as HTMLInputElement, 'web-02')
+    await chooseSource(container, 'web-01')
+
+    // Then every copied field is staged in the form
+    expect(inputValue(container, '主机地址')).toBe('10.0.0.5')
+    expect(inputValue(container, '端口')).toBe('2222')
+    expect(inputValue(container, '用户名')).toBe('deploy')
+    expect(inputValue(container, '私钥路径')).toBe('/keys/deploy')
+    expect(inputValue(container, '跳板机别名')).toBe('bastion-1')
+    expect(inputValue(container, '环境')).toBe('production')
+    expect(inputValue(container, '标签')).toBe('web, prod')
+    expect(inputValue(container, '位置')).toBe('dc-1')
+    expect(inputValue(container, '备注')).toBe('web tier')
+    expect((fieldOf(container, '启用 Agent 转发').querySelector('input') as HTMLInputElement).checked).toBe(true)
+
+    // When the user saves, the payload equals what manual entry would submit
+    await act(async () => { saveButtonOf(container).click() })
+    const payload = vi.mocked(api.createHost).mock.calls[0]![0]
+    expect(payload.alias).toBe('web-02')
+    expect(payload.host).toBe('10.0.0.5')
+    expect(payload.port).toBe(2222)
+    expect(payload.user).toBe('deploy')
+    expect(payload.auth).toEqual({ kind: 'key', keyPath: '/keys/deploy', passphrase: undefined })
+    expect(payload.managedKeyId).toBeUndefined()
+    expect(payload.proxyJump).toEqual(['bastion-1'])
+    expect(payload.proxyCommand).toBe('')
+    expect(payload.forwardAgent).toBe(true)
+    expect(payload.environment).toBe('production')
+    expect(payload.tags).toEqual(['web', 'prod'])
+    expect(payload.location).toBe('dc-1')
+    expect(payload.description).toBe('web tier')
+  })
+
+  it('user copying a password host must re-enter the password before saving', async () => {
+    // Given a password-auth source whose secret never reaches the browser
+    const api = makeApi()
+    vi.mocked(api.listHosts).mockResolvedValue([makeHost('pw-src', { auth: 'password' })])
+    const container = await renderCreate(api)
+    await typeInto(fieldOf(container, '别名').querySelector('input') as HTMLInputElement, 'pw-dst')
+    await chooseSource(container, 'pw-src')
+
+    // Then the password input stays empty and the save is blocked
+    expect(passwordInput(container).value).toBe('')
+    await act(async () => { saveButtonOf(container).click() })
+    expect(vi.mocked(api.createHost).mock.calls.length).toBe(0)
+    expect(container.textContent).toContain('密码认证需要填写密码')
+
+    // When the user types the password, the create carries it
+    await typeInto(passwordInput(container), 's3cret')
+    await act(async () => { saveButtonOf(container).click() })
+    expect(vi.mocked(api.createHost).mock.calls[0]![0].auth).toEqual({ kind: 'password', password: 's3cret' })
+  })
+
+  it('user copying a managed-key path does not apply the stored managed passphrase', async () => {
+    // Given a source host using a path that also belongs to a managed key
+    const api = makeApi()
+    vi.mocked(api.listKeys).mockResolvedValue([{
+      id: 'key-work', name: 'Work key', path: '/keys/work', hasPassphrase: true,
+      exists: true, usedBy: [], createdAt: 1, updatedAt: 1,
+    }])
+    vi.mocked(api.listHosts).mockResolvedValue([makeHost('managed-src', { keyPath: '/keys/work' })])
+    const container = await renderCreate(api)
+    await typeInto(fieldOf(container, '别名').querySelector('input') as HTMLInputElement, 'managed-dst')
+    await chooseSource(container, 'managed-src')
+
+    // Then the path is a custom path, not an explicit managed-key selection
+    expect((container.querySelector('select[aria-label="受管密钥"]') as HTMLSelectElement).value).toBe('')
+    await act(async () => { saveButtonOf(container).click() })
+    const payload = vi.mocked(api.createHost).mock.calls[0]![0]
+    expect(payload.managedKeyId).toBeUndefined()
+    expect(payload.auth).toEqual({ kind: 'key', keyPath: '/keys/work', passphrase: undefined })
+  })
+
+  it('edit dialog never offers copy-from and does not fetch the host list', async () => {
+    // Given a stored host opened in the edit dialog
+    const api = makeApi()
+    const container = await renderEdit(makeHost('edit-1'), api)
+
+    // Then the create-only picker is absent and no extra list call is made
+    expect(container.querySelector('select[aria-label="复制自"]')).toBeNull()
+    expect(vi.mocked(api.listHosts).mock.calls.length).toBe(0)
+  })
+
+  it('a host list with no entries shows the empty hint and keeps the picker disabled', async () => {
+    // Given a fresh install with no configured hosts
+    const api = makeApi()
+    const container = await renderCreate(api)
+
+    // Then the picker explains there is nothing to copy from
+    const select = container.querySelector('select[aria-label="复制自"]') as HTMLSelectElement
+    expect(select.disabled).toBe(true)
+    expect(container.textContent).toContain('还没有可复制的主机')
+  })
+
+  it('source list failure disables the picker and the form still saves by hand', async () => {
+    // Given the host list cannot be read
+    const api = makeApi()
+    vi.mocked(api.listHosts).mockRejectedValue(new Error('host list offline'))
+    const container = await renderCreate(api)
+    const select = container.querySelector('select[aria-label="复制自"]') as HTMLSelectElement
+    expect(select.disabled).toBe(true)
+    expect(container.textContent).toContain('主机列表读取失败')
+
+    // When the user fills the form in by hand anyway
+    await typeInto(fieldOf(container, '别名').querySelector('input') as HTMLInputElement, 'manual-1')
+    await typeInto(fieldOf(container, '主机地址').querySelector('input') as HTMLInputElement, 'manual.example.com')
+    await typeInto(fieldOf(container, '用户名').querySelector('input') as HTMLInputElement, 'root')
+    await typeInto(fieldOf(container, '私钥路径').querySelector('input') as HTMLInputElement, '/keys/manual')
+    await act(async () => { saveButtonOf(container).click() })
+
+    // Then the create still goes through
+    expect(vi.mocked(api.createHost).mock.calls[0]![0].host).toBe('manual.example.com')
+  })
+})
