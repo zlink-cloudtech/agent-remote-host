@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已实现（分支 `feat/kube-agent-env`） |
+| 状态 | 已实现（PR #6，分支 `feat/kube-agent-env`） |
 | 日期 | 2026-12-14 |
 | 需求 | [PRD](./2026-12-14-prd-kube-agent-env.md) |
 | 范围 | host-env / state-file 投影、终端钩子、legacy 兼容、面板与路由 |

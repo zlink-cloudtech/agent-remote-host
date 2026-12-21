@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已实现（分支 `feat/kube-agent-env`） |
+| 状态 | 已实现（PR #6，分支 `feat/kube-agent-env`） |
 | 日期 | 2026-12-14 |
 | 需求 | 见本文件 |
 | 范围 | 激活投影到 DSH 宿主 `process.env`、`$DSH_HOME/dsh-kube.active` 与一次性终端钩子；旧 shell-profile 记录兼容与迁移；`exportToHost` 开关 |
