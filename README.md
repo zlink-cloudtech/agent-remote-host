@@ -1,112 +1,219 @@
-# dsh-remote
+# dsh-remote · SSH & Kubernetes Operations for DeepSeek Harness (DSH)
 
-给 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh) 补齐**远端能力**的插件仓库：
-Web GUI 面板与 Agent 工具共用的 SSH / Kubernetes 操作面。
+English | [中文](README.zh.md)
 
-每个远端能力是一个独立、可单独安装的 cordis 插件包；跨包复用的 Host 设施集中在
-`shared/`，由 `scripts/sync-shared.mjs` 生成到各包内（生成副本不入库，构建前自动
-重建）。
+<p align="center">
+  <img src="https://img.shields.io/npm/v/@zlink-cloudtech/dsh-remote?style=flat-square" alt="Version">
+  &nbsp;
+  <img src="https://img.shields.io/badge/DSH-%3E%3D0.2.3--alpha.3-4c6ef5?style=flat-square&amp;labelColor=454a54" alt="DSH">
+  &nbsp;
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License">
+</p>
 
-## 能力包
+<p align="center">
+  <strong>Remote operations inside the DSH Web GUI: one sidebar entry, SSH and Kubernetes tabs, matching agent tools</strong><br>
+  <em>Host inventory · Persistent SSH pool · Web terminal · SFTP · Port forwarding · Cluster execution · Kubeconfig context switching</em>
+</p>
 
-| 包 | 能力 | 状态 |
-| --- | --- | --- |
-| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh-remote-panel) | 远程 UI 壳：唯一侧边栏入口 + 一级标签 SSH \| K8s，能力包通过客户端服务 `remoteShell` 贡献页面 | 已实现 |
-| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | 主机管理、持久 SSH 连接池、Web 终端、SFTP 传输、端口转发、集群执行，以及 `ssh_*` Agent 工具 | 已实现 |
-| [`@zlink-cloudtech/dsh-kube`](packages/dsh-kube) | kubeconfig context 管理：集群登记、终端激活（写 `KUBECONFIG`）、当前 `use-context`、保真切换（备份 + 回读校验 + 撤销），`kube_list_contexts`（只读） | 已实现 |
-| `@zlink-cloudtech/dsh-remote-core` | 按需提取的公共包 | 尚未创建 |
+A plugin family for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh) that gives the Web GUI and the
+Agent a shared remote-operations surface. Install one aggregate bundle to get a single **Remote** sidebar
+entry with an **SSH** tab (host management, persistent connections, browser terminal, file transfer,
+tunnels, cluster execution) and a **K8s** tab (register kubeconfigs, activate one cluster, switch its
+context safely). Each capability is an independently installable package, and nothing here patches DSH
+core source code.
 
-版本以根目录 [VERSION](./VERSION) 为唯一来源，根 `package.json` 与各包 `package.json`
-必须与它一致，由 `pnpm version:check` 校验。
+## Packages
 
-## 一次安装（推荐）
+| Package | Role |
+| --- | --- |
+| [`@zlink-cloudtech/dsh-remote`](packages/dsh-remote) | Aggregate bundle: installs the shell plus SSH and Kubernetes in one command. It has no runtime logic of its own — one patch and three dependencies |
+| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh-remote-panel) | The shell: the `Remote` sidebar entry and the first-level `SSH \| K8s` tab bar. Capabilities contribute their pages through the client service `remoteShell` |
+| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | SSH: host store, persistent connection pool, xterm.js terminal, SFTP transfer, port-forwarding tunnels, cluster execution and six `ssh_*` agent tools |
+| [`@zlink-cloudtech/dsh-kube`](packages/dsh-kube) | Kubernetes: kubeconfig cluster registry, terminal activation, merged `current-context` view, fidelity context switch with backup, verification and undo, plus the read-only `kube_list_contexts` tool |
 
-聚合包 [`@zlink-cloudtech/dsh-remote`](packages/dsh-remote) 用一条命令装齐壳与全部能力
-（它自己只有一份 patch 与三个 `dependencies`，没有运行时逻辑）：
+Version is single-sourced from [`VERSION`](VERSION); every `package.json` must match it, enforced by
+`pnpm version:check`.
+
+## Installation
+
+Requirements:
+
+- DSH `>=0.2.3-alpha.3` with the `dsh` CLI on `PATH`
+- Node.js `^24.22.3 || >=26.13.1`
+- For `link:` installs only: pnpm `12.23.0` and a checkout prepared with `pnpm install && pnpm -r build`
+- For the K8s tab: a `kubectl` binary (configurable via the plugin's `kubectlPath` setting)
+
+### One install (recommended)
+
+From npm:
 
 ```sh
-pnpm install && pnpm -r build          # link: 只建符号链接，前置准备必须先做
+dsh plugin --profile web add @zlink-cloudtech/dsh-remote@latest
+```
+
+From a local checkout:
+
+```sh
+pnpm install && pnpm -r build
 dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
 ```
 
-安装后重启 `dsh web`：侧边栏是统一的「远程」入口，一级标签 `SSH` / `K8s` 可用；卸载用
-`dsh plugin --profile web remove @zlink-cloudtech/dsh-remote`，三行与入口一起撤走。
+Restart `dsh web`: the sidebar shows a single **Remote** entry with the `SSH` and `K8s` tabs. Remove the
+whole family with:
 
-## 单独安装（可选）
+```sh
+dsh plugin --profile web remove @zlink-cloudtech/dsh-remote
+```
 
-每个能力包仍可独立安装，与聚合包则可共存：两条安装插入的 row id 不同（聚合行带
-`remote-*` 命名空间），同名包由单实例守卫保证只挂一份。
+> [!NOTE]
+> A `link:` install only creates symlinks; it does not install the linked packages' dependencies. Prepare
+> the checkout with `pnpm install && pnpm -r build` first.
+
+### Standalone installs (optional)
+
+Each capability package can still be installed on its own, and may coexist with the aggregate bundle:
 
 ```sh
 dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
+dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
 ```
 
-只装能力包时它保留自己的侧边栏入口；装了 `dsh-remote-panel` 后自动合并到「远程」入口下。
+A capability keeps its own sidebar entry until the shell is installed; the shell then merges it into the
+**Remote** entry and restores it if the shell is unloaded. Aggregate rows use a `remote-*` id namespace while
+standalone rows keep their own ids, and a single-instance guard (`mountOnce`) keeps exactly one live
+instance per package — so no route, tool, settings namespace or prompt section is registered twice.
 
-## 仓库结构
+## SSH capability
 
+| Feature | What it does |
+| --- | --- |
+| Host management | CRUD, search and connection test; copy an existing host's non-secret fields into the add form; group by environment / tag with per-group batch test; import `~/.ssh/config` (including `Include`, `ProxyJump`, `ProxyCommand` and `ForwardAgent`); key, password and ssh-agent auth; managed keys tracked by path and passphrase without reading private-key contents |
+| Persistent pool | One long-lived connection per host, 30-minute idle disconnect, automatic reconnect (up to 3 attempts); jump hosts and bastion `ProxyCommand` transports supported |
+| Web terminal | xterm.js over a Host-side PTY, auto-sizing, multiple tabs per panel and per host; background tabs stay alive in the Host, detach on tab switch and reattach by session id with scrollback replay |
+| File transfer | SFTP upload with browser file picker and NDJSON progress, download with progress and browser save, remote directory browsing |
+| Port forwarding | Local forwarding tunnels that listen on `127.0.0.1` only, with list and stop |
+| Cluster execution | One command across many hosts, filtered by alias / environment / tag, default concurrency 8 |
+| Agent tools | `ssh_list`, `ssh_exec`, `ssh_upload`, `ssh_download`, `ssh_tunnel`, `ssh_cluster`; the GUI and the Agent share one host configuration |
+
+Details: [`packages/dsh-ssh/README.md`](packages/dsh-ssh/README.md).
+
+## Kubernetes capability
+
+| Feature | What it does |
+| --- | --- |
+| Cluster registry | Name plus 1–8 kubeconfig files or directories, stored as paths only in `$DSH_HOME/dsh-kube.json` (0600), never as credentials or file content |
+| Terminal activation | One active cluster at a time. Activation projects the merged `KUBECONFIG` onto the DSH Host environment (`exportToHost`, on by default) and `$DSH_HOME/dsh-kube.active`; an optional one-time terminal hook wires the same state into zsh `.zshenv`, bash `.bashrc` or fish `config.fish`. Activation never writes startup files itself |
+| Current context | Read from `kubectl config view` for the active cluster, with the exact file a switch would write |
+| Safe switch | Requires explicit confirmation; checks a file snapshot, writes a 0600 backup, textually replaces only the top-level `current-context` line (comments and unknown fields survive), validates the candidate with kubectl, atomically renames, reads back and restores the backup on any mismatch. Undo restores the newest backup under the same guards |
+| Agent tool | `kube_list_contexts` is read-only. No tool creates clusters or switches contexts — those stay human actions in the GUI |
+
+The plugin never contacts a cluster API: it only reads and edits kubeconfig files through `kubectl config`.
+Details: [`packages/dsh-kube/README.md`](packages/dsh-kube/README.md).
+
+## How it works
+
+- **One capability, one package.** Every capability package ships a host half (Node: engine, routes, tools, cordis
+  service) and a client half (GUI panel, locale, settings binding). Capabilities never import each other;
+  runtime reuse goes through the `dshSsh` / `dshKube` services, and the shell is only navigation.
+- **The shell stays optional.** A capability registers its own sidebar entry first and stands it down when
+  `remoteShell` appears; unloading the shell restores it. Registration failures only log a warning — they
+  never throw and take the GUI down.
+- **Shared plumbing is generated.** Credential stores, loopback / connection admission, output truncation,
+  the panel contract and telemetry live in [`shared/`](shared). `scripts/sync-shared.mjs` generates copies
+  into each package before build / typecheck / test; the copies are ignored by git and rebuilt as needed.
+- **One lifecycle.** The master switch, routes, tools, prompt section and published service are mounted and
+  withdrawn together in `sync()`, so disabling the plugin releases every dependent's inject scope.
+
+## Repository layout
+
+```text
+packages/
+  dsh-remote/         aggregate bundle (one patch + three dependencies, no runtime logic)
+  dsh-remote-panel/   remote shell (sidebar entry + tabs)
+  dsh-ssh/            SSH capability (host + client halves)
+  dsh-kube/           Kubernetes capability (host + client halves)
+shared/               Host plumbing and the client build preset (single source of truth)
+scripts/              sync-shared, version, bundle checks
+.agents/notes/        PRDs and design records for features
 ```
-packages/            每个远端能力一个包
-  dsh-remote-panel/  远程 UI 壳（入口 + 一级标签，client 为主）
-  dsh-ssh/           SSH 能力包（host / client 双半区）
-  dsh-kube/          Kubernetes context 管理（host / client 双半区）
-  dsh-remote/        分发聚合 bundle（一个 patch + 三个依赖，无运行时逻辑）
-shared/              Host 侧共享源码与 client 构建预设（唯一事实源）
-scripts/             sync-shared.mjs 等仓库脚本
-```
 
-## 开发
+## Development
 
 ```sh
 pnpm install
-pnpm lint                # typecheck + 生成副本 / 版本 / bundle 一致性（CI 的 lint job）
+pnpm lint                # typecheck + generated-copy / version / bundle consistency (CI lint job)
 pnpm -r typecheck
 pnpm -r test
-pnpm build               # 先整仓 sync-shared，再 pnpm -r build
-pnpm sync-shared:check   # 校验生成副本与 shared/ 一致，且均被 .gitignore 忽略
-pnpm version:check       # 校验各包版本与根 VERSION 一致
-pnpm check:bundle        # 校验聚合 bundle 的依赖 / row id / engines 对齐
+pnpm build               # whole-repo sync-shared, then pnpm -r build
+pnpm sync-shared:check   # generated copies match shared/ and are git-ignored
+pnpm version:check       # every package version matches VERSION
+pnpm check:bundle        # aggregate dependencies / row ids / engines are aligned
 ```
 
-`shared/**` 是唯一事实源：各包 `src/` 下的生成副本被 .gitignore 忽略，`build` /
-`typecheck` / `test` 入口会先按包重建，干净 clone 无需手工准备；改共享逻辑只改
-`shared/`，然后重跑 `pnpm build`（它会先在根跑一次整仓 sync，再逐包构建）。
+Single package: `pnpm --filter @zlink-cloudtech/dsh-ssh <test|typecheck|build>`. Edit shared logic only in
+`shared/`, then rebuild; never edit or commit the generated copies.
 
-真实 sshd 的 SFTP 测试会启动 `/usr/sbin/sshd`；在 DSH 沙箱内跑测试时，macOS 的
-sshd 沙箱初始化会被拒绝（`sandbox_init: Operation not permitted`），这类测试需要
-以宿主完整权限运行。
+> [!NOTE]
+> The real-sshd SFTP tests start `/usr/sbin/sshd`. Inside the DSH sandbox on macOS the sshd sandbox
+> initialization is refused (`sandbox_init: Operation not permitted`), so those tests need host-level
+> privileges; CI pins a macOS runner and checks for `/usr/sbin/sshd` before running them.
 
-## 版本与发布
+## Versioning and release
 
-根目录 `VERSION` 是本仓库唯一的版本源：根 `package.json` 与每个
-`packages/*/package.json` 必须与它一致。脚本按 `packages/*` 自动发现，新增能力包无需登记。
+`VERSION` is the only source: the root and all package manifests must match it.
+`pnpm version:release <major|minor|patch|x.y.z>` re-validates consistency first, rewrites the version
+files, commits only those files (`chore: release vX.Y.Z`) and creates an annotated tag `vX.Y.Z`. It does
+not push and does not auto-rollback.
 
-```sh
-pnpm version:check                     # 一致则退出 0，否则列出漂移文件
-pnpm version:release patch             # patch | minor | major
-pnpm version:release 1.2.3             # 直接指定目标版本（必须大于当前版本）
-pnpm version:release --dry-run patch   # 只打印计划，不写文件、不动 git
-pnpm version:release --no-git patch    # 只改版本文件，不提交、不打 tag
-```
+Pushing the tag runs the Release workflow: it verifies tag = `VERSION`, builds, publishes every package
+whose version is not yet on npm (`NPM_TOKEN` with publish rights for the `@zlink-cloudtech` scope), and
+creates a GitHub Release. Pull requests and `main` pushes run lint → build → test.
 
-`version:release` 先复用同一套一致性校验（不一致直接失败，绝不自动修复），再改写
-`VERSION` 与所有 `package.json`，然后只提交这些版本文件（`chore: release vX.Y.Z`）
-并打 annotated tag `vX.Y.Z`。脚本**不 push**，也**不自动回滚**部分完成的步骤；
-`git push --follow-tags` 由人执行。
+## Security notes
 
-推送 tag 会触发 `Release` workflow：校验 tag 与 `VERSION` 一致 → `pnpm build` → 把四个包
-发布到 npm（已存在的同版本跳过）→ 创建 GitHub Release。首次使用前需在仓库 secrets 配置
-`NPM_TOKEN`（建议用 Automation / Granular token，避免 OTP 交互），且 token 对
-`@zlink-cloudtech` scope 有 publish 权限。需要重跑时，在 Actions → Release → Run workflow
-输入 tag（如 `v0.6.0`）。
+> [!WARNING]
+> Passwords and key passphrases are stored in plain text in `$DSH_HOME/dsh-ssh.json` (directory 0700, file
+> 0600, atomic writes) — the same trust model as ssh-skill. They are never sent to the browser, logged or
+> echoed.
 
-PR 与 main push 由 `CI` workflow 执行 lint → build → test；test 固定在 macOS runner 上跑，
-以保证真实 sshd 的 SFTP 用例实际执行。
+- `/api/dsh-ssh/*`, `/api/dsh-kube/*` and the terminal WebSocket upgrade admit requests approved by the
+  DSH Host `connection` service, or fall back to strict loopback with same-origin checks. Forwarding
+  headers alone never grant access. Remote access relies on DSH's own `--trusted-host` configuration.
+- `proxyCommand` is a shell command executed by the DSH Host process with its privileges — the same trust
+  `ssh(1)` gives that line in `~/.ssh/config`. Only the user's 0600 store can define it; the agent never
+  sees the command text and cannot create or edit hosts.
+- Agent forwarding (`forwardAgent`) is opt-in per host and off by default: once enabled, the remote host can
+  authenticate as this machine with your local keys. If no local agent endpoint resolves, the connection
+  fails instead of silently forwarding nothing.
+- `ssh_upload` / `ssh_download` read and write arbitrary local paths with Host-process privileges (not
+  through the bash sandbox), and exec / cluster output is returned verbatim — an `env` may bring remote
+  secrets into the conversation.
+- Kubeconfig files, tokens, certificates and exec-plugin arguments never enter the store, logs, service
+  face or agent output. Only paths, the activation record and the profile path are stored; backups are
+  credential-bearing copies (0700 / 0600) and are treated as such.
+- Switching `current-context` changes what every terminal using that kubeconfig talks to, which is why it
+  always requires human confirmation, a backup, verification and undo.
+- The agent can only operate on hosts and clusters already configured in the GUI, and cannot create or
+  modify remote objects or credentials.
 
-## 约定
+## Known limitations
 
-仓库级架构、安全纪律与新增能力包的清单见 [AGENTS.md](AGENTS.md)。
-包内更具体的约定见各包的 `AGENTS.md` 与双语 README。
+- Rebuilding a plugin only refreshes the browser half; restart `dsh web` to load host-half changes.
+- A `link:` install needs the checkout prepared with `pnpm install && pnpm -r build`; the aggregate bundle
+  resolves its capabilities from its own directory.
+- Publishing to npm requires all four packages to be published; `workspace:^` ranges are rewritten by
+  `pnpm publish`.
+- The K8s tab needs `kubectl`, never auto-discovers `~/.kube/config`, and deliberately cannot browse or
+  operate cluster resources.
+- The K8s terminal hook targets one startup file at a time (zsh / bash / fish); Windows and PowerShell only
+  get the Host environment projection.
+
+## Documentation
+
+- Package READMEs: [SSH](packages/dsh-ssh/README.md), [Kubernetes](packages/dsh-kube/README.md),
+  [shell](packages/dsh-remote-panel/README.md), [aggregate bundle](packages/dsh-remote/README.md)
+- Repository conventions and architecture invariants: [AGENTS.md](AGENTS.md)
+- Feature requirements and design records: [.agents/notes/](.agents/notes/)
 
 ## License
 
