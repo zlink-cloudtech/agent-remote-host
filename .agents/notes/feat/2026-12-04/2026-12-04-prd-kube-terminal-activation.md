@@ -80,3 +80,10 @@ current-context、资源浏览、自动卸载清理。
 
 内置终端、一次激活多个 profile、自动写 PowerShell、自动卸载清理、自动导入 KUBECONFIG、
 按 KUBECONFIG 顺序自动匹配登记项。
+
+
+## 6. 取代
+
+终端生效方式已被 [2026-12-14 PRD](./2026-12-14-prd-kube-agent-env.md) 取代：激活不再写 shell
+profile（旧方案的 `shell-profile` effector 仅作为 legacy 记录保留），改为投影到 DSH 宿主
+`process.env`、`$DSH_HOME/dsh-kube.active` 与一次性终端钩子；验收标准 AE-1…AE-8 见新 PRD。

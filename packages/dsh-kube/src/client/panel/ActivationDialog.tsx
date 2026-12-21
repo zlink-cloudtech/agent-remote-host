@@ -1,35 +1,19 @@
 /**
- * Activation confirmation: shows the exact files that will be exported, the
- * shell profile that will receive the managed block, and the two effectors.
- *
- * The profile write is a visible, reversible side effect, so the dialog
- * restates it before the click: the block goes at EOF, overrides an earlier
- * KUBECONFIG, and is backed up. Manual activation is the escape hatch for
- * platforms without an auto-writable profile (and for users who manage
- * KUBECONFIG themselves).
+ * Activation confirmation: shows the exact files that will be exported and
+ * restates that activation takes effect immediately for the Host shell
+ * environment, the state file and any installed terminal hook. Activating no
+ * longer writes a shell profile.
  */
 import { useEffect, useState } from 'react'
-import type {
-  KubeActivationDrift,
-  KubeActivationEffector,
-  KubeActivationStatus,
-  KubeClusterSummary,
-} from '../../protocol.ts'
+import type { KubeActivationDrift, KubeActivationStatus, KubeClusterSummary } from '../../protocol.ts'
 import { KubeApiError } from '../api.ts'
 import { errorMessage, tt, type KubeKey } from '../locales.ts'
 import css from './panel.module.css'
 
 /** Localized copy for each drift reason. */
 const DRIFT_KEYS: Record<KubeActivationDrift, KubeKey> = {
-  'missing-block': 'activation.drift.missing-block',
-  'modified-block': 'activation.drift.modified-block',
-  'multiple-blocks': 'activation.drift.multiple-blocks',
-  'orphan-block': 'activation.drift.orphan-block',
   'files-changed': 'activation.drift.files-changed',
   'cluster-missing': 'activation.drift.cluster-missing',
-  'profile-changed': 'activation.drift.profile-changed',
-  'profile-missing': 'activation.drift.profile-missing',
-  'profile-unreadable': 'activation.drift.profile-unreadable',
 }
 
 /** Human-readable drift reason. */
@@ -45,9 +29,9 @@ export interface ActivationDialogProps {
   status: KubeActivationStatus
   /** Whether another panel action is in flight. */
   busy: boolean
-  /** Activate with the chosen effector; rejected errors are shown inline. */
-  onActivate: (effector: KubeActivationEffector) => Promise<void>
-  /** The profile changed outside the panel: refresh the status and retry. */
+  /** Activate; rejected errors are shown inline. */
+  onActivate: () => Promise<void>
+  /** The status changed outside the panel: refresh and retry. */
   onStale: () => void
   /** Close without activating. */
   onClose: () => void
@@ -67,12 +51,12 @@ export function ActivationDialog({ cluster, status, busy, onActivate, onStale, o
     return () => { document.removeEventListener('keydown', onKey) }
   }, [onClose])
 
-  const submit = async (effector: KubeActivationEffector): Promise<void> => {
+  const submit = async (): Promise<void> => {
     setError(null)
     setStale(false)
     setPending(true)
     try {
-      await onActivate(effector)
+      await onActivate()
       onClose()
     } catch (cause) {
       if (cause instanceof KubeApiError && cause.code === 'E_STALE_FILE') {
@@ -86,12 +70,6 @@ export function ActivationDialog({ cluster, status, busy, onActivate, onStale, o
     }
   }
 
-  const profile = status.profile
-  const profileReady = status.supported &&
-    profile !== undefined &&
-    profile.exists &&
-    profile.readable &&
-    profile.writable
   const disabled = busy || pending
   const files = status.files ?? []
   const otherActive = status.active && status.clusterId !== cluster.id
@@ -102,21 +80,6 @@ export function ActivationDialog({ cluster, status, busy, onActivate, onStale, o
         <h3 className={css.modalTitle}>{tt('activation.title', { name: cluster.name })}</h3>
         <div className={css.summary}>
           <div className={css.summaryRow}>
-            <span className={css.summaryLabel}>{tt('activation.profile')}</span>
-            <span className={css.summaryValue}>
-              {profile !== undefined
-                ? <span className={css.mono}>{profile.path}</span>
-                : tt('activation.noProfile')}
-              {profile !== undefined && profile.target !== profile.path && (
-                <div className={css.hint}>{profile.target}</div>
-              )}
-            </span>
-          </div>
-          <div className={css.summaryRow}>
-            <span className={css.summaryLabel}>{tt('activation.shell')}</span>
-            <span className={css.summaryValue}>{profile?.shell ?? '—'}</span>
-          </div>
-          <div className={css.summaryRow}>
             <span className={css.summaryLabel}>{tt('activation.files')}</span>
             <span className={css.summaryValue + ' ' + css.mono}>
               {files.length === 0
@@ -126,27 +89,18 @@ export function ActivationDialog({ cluster, status, busy, onActivate, onStale, o
           </div>
           <div className={css.summaryRow}>
             <span className={css.summaryLabel}>{tt('activation.export')}</span>
-            <span className={css.summaryValue + ' ' + css.mono}>{status.exportLine ?? '—'}</span>
+            <span className={css.summaryValue + ' ' + css.mono}>{status.exportValue ?? '—'}</span>
           </div>
         </div>
         {otherActive && <p className={css.hint}>{tt('activation.existingActive', { name: status.clusterName ?? '' })}</p>}
-        {status.existingKubeconfigLine !== undefined && (
-          <p className={css.hint}>{tt('activation.existingKubeconfig', { line: status.existingKubeconfigLine })}</p>
-        )}
-        <p className={css.hint}>{tt('activation.overrideHint')}</p>
-        <p className={css.hint}>{tt('activation.newShellHint')}</p>
-        {!status.supported && <p className={css.formError} role="alert">{tt('activation.bar.unsupported')}</p>}
-        {status.supported && !profileReady && <p className={css.formError} role="alert">{tt('activation.noProfile')}</p>}
-        <p className={css.hint}>{tt('activation.manualHint')}</p>
+        <p className={css.hint}>{tt('activation.immediateHint')}</p>
+        {!status.hostEnv.enabled && <p className={css.formError} role="alert">{tt('activation.hostEnvOff')}</p>}
         {stale && <p className={css.formError} role="alert">{tt('activation.staleFile')}</p>}
         {error !== null && <p className={css.formError} role="alert">{error}</p>}
         <div className={css.modalFooter}>
           <button type="button" className={css.ghostButton} disabled={pending} onClick={onClose}>{tt('actions.cancel')}</button>
-          <button type="button" className={css.ghostButton} disabled={disabled} onClick={() => { void submit('manual') }}>
-            {tt('activation.confirmManual')}
-          </button>
-          <button type="button" className={css.primaryButton} disabled={disabled || !profileReady} onClick={() => { void submit('shell-profile') }}>
-            {tt('activation.confirmProfile')}
+          <button type="button" className={css.primaryButton} disabled={disabled} onClick={() => { void submit() }}>
+            {tt('activation.confirmActivate')}
           </button>
         </div>
       </div>

@@ -22,7 +22,6 @@ import { connectionAdmits, type HostConnectionReader } from './connection-trust.
 import type { KubeEngine } from './engine.ts'
 import {
   KUBE_API,
-  type KubeActivationEffector,
   type KubeClusterPatch,
   type KubeClusterPayload,
   type KubeErrorCode,
@@ -350,17 +349,9 @@ export function makeRoutes(deps: KubeRoutesDeps): WebRoute[] {
         try {
           const id = typeof payload.id === 'string' ? payload.id : ''
           if (id === '') throw new KubeError('E_INVALID_INPUT', 'id is required')
-          const effector = payload.effector
-          if (effector !== undefined && effector !== 'shell-profile' && effector !== 'manual') {
-            throw new KubeError('E_INVALID_INPUT', 'effector must be shell-profile or manual')
-          }
-          const snapshot = parseFileSnapshot(payload.profile)
-          writeJson(res, 200, {
-            activation: await engine.activate(id, {
-              ...(effector !== undefined ? { effector: effector as KubeActivationEffector } : {}),
-              ...(snapshot !== undefined ? { snapshot } : {}),
-            }),
-          })
+          // `effector` and `profile` from older clients are accepted and ignored:
+          // activation now projects the state file and Host env only.
+          writeJson(res, 200, { activation: await engine.activate(id) })
         } catch (error) {
           writeFailure(res, error)
         }
@@ -382,6 +373,49 @@ export function makeRoutes(deps: KubeRoutesDeps): WebRoute[] {
         try {
           const snapshot = parseFileSnapshot(payload.profile)
           writeJson(res, 200, { activation: await engine.deactivate(snapshot) })
+        } catch (error) {
+          writeFailure(res, error)
+        }
+      },
+    },
+    // ----------------------------------------------------- /hook/install
+    {
+      kind: 'exact',
+      path: KUBE_API.hookInstall,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (refuse(req, res)) return
+        if ((req.method ?? '') !== 'POST') {
+          methodNotAllowed(res, req)
+          return
+        }
+        const payload = await body(req, res)
+        if (payload === undefined) return
+        try {
+          const snapshot = parseFileSnapshot(payload.profile)
+          const legacy = parseFileSnapshot(payload.legacy)
+          writeJson(res, 200, { activation: await engine.installHook(snapshot, legacy) })
+        } catch (error) {
+          writeFailure(res, error)
+        }
+      },
+    },
+    // --------------------------------------------------- /hook/uninstall
+    {
+      kind: 'exact',
+      path: KUBE_API.hookUninstall,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (refuse(req, res)) return
+        if ((req.method ?? '') !== 'POST') {
+          methodNotAllowed(res, req)
+          return
+        }
+        const payload = await body(req, res)
+        if (payload === undefined) return
+        try {
+          const snapshot = parseFileSnapshot(payload.profile)
+          writeJson(res, 200, { activation: await engine.uninstallHook(snapshot) })
         } catch (error) {
           writeFailure(res, error)
         }

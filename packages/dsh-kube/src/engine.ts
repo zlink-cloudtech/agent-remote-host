@@ -61,14 +61,18 @@ export interface KubeEngineOptions {
   backups?: BackupStore
   /** Home directory used for `~` expansion (tests). */
   home?: string
-  /** Shell profile setting for terminal activation; empty auto-detects. */
+  /** Shell hook target override; empty auto-detects the shell's startup file. */
   shellProfilePath?: string
   /** Profile backup directory override (tests). */
   profileBackups?: string
-  /** Environment used for shell detection (tests). */
+  /** Environment used for shell detection and as the Host env projection target (tests). */
   env?: NodeJS.ProcessEnv
   /** Platform used for shell detection (tests). */
   platform?: NodeJS.Platform
+  /** Absolute path of the plain-text active KUBECONFIG state file (tests). */
+  stateFile?: string
+  /** Whether the activation is projected onto the Host process.env. */
+  exportToHost?: boolean
 }
 
 /** One cluster read status remembered for the list projection. */
@@ -199,15 +203,22 @@ export class KubeEngine {
       platform: options.platform ?? process.platform,
       profileBackups: options.profileBackups ?? join(dshHome(), 'kube-profile-backups'),
       shellProfilePath: options.shellProfilePath ?? '',
+      stateFile: options.stateFile ?? join(dshHome(), 'dsh-kube.active'),
+      exportToHost: options.exportToHost ?? true,
     })
   }
 
   /** Apply a (volatile) config change without remounting the plugin. */
-  setOptions(options: { kubectlPath?: string; commandTimeoutMs?: number; backupKeep?: number; shellProfilePath?: string }): void {
+  setOptions(options: { kubectlPath?: string; commandTimeoutMs?: number; backupKeep?: number; shellProfilePath?: string; exportToHost?: boolean }): void {
     if (options.kubectlPath !== undefined) this.kubectlPath = options.kubectlPath
     if (options.commandTimeoutMs !== undefined) this.commandTimeoutMs = options.commandTimeoutMs
     if (options.backupKeep !== undefined) this.backupKeep = options.backupKeep
-    if (options.shellProfilePath !== undefined) this.activation.setOptions({ shellProfilePath: options.shellProfilePath })
+    if (options.shellProfilePath !== undefined || options.exportToHost !== undefined) {
+      this.activation.setOptions({
+        ...(options.shellProfilePath !== undefined ? { shellProfilePath: options.shellProfilePath } : {}),
+        ...(options.exportToHost !== undefined ? { exportToHost: options.exportToHost } : {}),
+      })
+    }
   }
 
   /** The terminal activation state, optionally previewing one cluster's files. */
@@ -225,6 +236,25 @@ export class KubeEngine {
     return this.activation.deactivate(snapshot)
   }
 
+  /** Install or update the one-time shell hook (optionally migrating a legacy block). */
+  installHook(snapshot?: KubeFileSnapshot, legacySnapshot?: KubeFileSnapshot): Promise<KubeActivationStatus> {
+    return this.activation.installHook(snapshot, legacySnapshot)
+  }
+
+  /** Remove the one-time shell hook. */
+  uninstallHook(snapshot?: KubeFileSnapshot): Promise<KubeActivationStatus> {
+    return this.activation.uninstallHook(snapshot)
+  }
+
+  /** Re-derive the state file and Host env projections from the activation record. */
+  syncProjection(): Promise<void> {
+    return this.activation.syncProjection()
+  }
+
+  /** Restore the Host environment without touching the record (plugin disabled). */
+  restoreHostEnv(): void {
+    this.activation.restoreHostEnv()
+  }
   // ---------------------------------------------------------------- list
 
   /** Registered clusters with their last read state; never runs kubectl. */
@@ -256,6 +286,7 @@ export class KubeEngine {
     this.inflight.clear()
     this.cache.clear()
     this.readQueue.splice(0)
+    this.activation.dispose()
   }
 
   // ---------------------------------------------------------------- read

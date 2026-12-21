@@ -29,6 +29,10 @@ export const KUBE_API = {
   activate: '/api/dsh-kube/activate',
   /** POST remove the terminal activation. */
   deactivate: '/api/dsh-kube/deactivate',
+  /** POST install or update the one-time shell hook. */
+  hookInstall: '/api/dsh-kube/hook/install',
+  /** POST remove the one-time shell hook. */
+  hookUninstall: '/api/dsh-kube/hook/uninstall',
 } as const
 
 /** Stable error codes the routes and the engine agree on. */
@@ -116,22 +120,15 @@ export type KubeClusterStatus =
 /** Shell syntax the export block is written in. */
 export type KubeShellKind = 'zsh' | 'bash' | 'fish' | 'posix' | 'powershell'
 
-/** Which side effect an activation uses. */
+/** Which side effect an activation record uses; new records are always `manual`. */
 export type KubeActivationEffector = 'shell-profile' | 'manual'
 
 /** Why a recorded activation is not currently effective. */
 export type KubeActivationDrift =
-  | 'missing-block'
-  | 'modified-block'
-  | 'multiple-blocks'
-  | 'orphan-block'
   | 'files-changed'
   | 'cluster-missing'
-  | 'profile-changed'
-  | 'profile-missing'
-  | 'profile-unreadable'
 
-/** The resolved profile file the activation would write. */
+/** The resolved profile file the legacy export block lives in. */
 export interface KubeProfileInfo {
   /** Configured or detected path (as shown to the user). */
   path: string
@@ -151,51 +148,110 @@ export interface KubeProfileInfo {
   snapshot?: KubeFileSnapshot
 }
 
+/** How the one-time shell hook stands against the current rendering. */
+export type KubeHookState = 'installed' | 'missing' | 'outdated' | 'ambiguous' | 'unsupported'
+
+/** The one-time shell hook that lets non-interactive shells read the state file. */
+export interface KubeHookStatus {
+  /** installed: block matches; missing: absent; outdated: differs; ambiguous: malformed/multiple/unreadable; unsupported. */
+  state: KubeHookState
+  /** Configured or detected hook file path. */
+  path?: string
+  /** Real path actually written (symlinks resolved). */
+  target?: string
+  /** Hook syntax of the target file. */
+  shell?: KubeShellKind
+  /** Whether the path came from the setting or detection. */
+  source?: 'configured' | 'detected'
+  /** Whether the target exists as a regular file. */
+  exists?: boolean
+  /** Whether the target can be written (or created when missing). */
+  writable?: boolean
+  /** Snapshot for the optimistic lock; absent when missing/unreadable. */
+  snapshot?: KubeFileSnapshot
+  /** First KUBECONFIG assignment outside the managed blocks (1-based line). */
+  existingKubeconfigLine?: number
+  /** Why the hook file could not be evaluated. */
+  error?: string
+  /** The hook block this build would write (for the confirmation dialog). */
+  preview?: string
+}
+
+/** The Host process.env projection state. */
+export interface KubeHostEnvStatus {
+  /** Whether the exportToHost setting is on. */
+  enabled: boolean
+  /** Whether the Host KUBECONFIG currently equals the active value. */
+  applied: boolean
+}
+
+/** A legacy `export KUBECONFIG` block that predates the hook. */
+export interface KubeLegacyBlock {
+  /** Profile file that holds the block. */
+  path: string
+  /** Snapshot for the optimistic lock. */
+  snapshot?: KubeFileSnapshot
+  /** Cluster id recorded in the block, when readable. */
+  clusterId?: string
+}
+
 /** The terminal activation state and the preview of one cluster's export. */
 export interface KubeActivationStatus {
   /** A cluster is recorded as active. */
   active: boolean
-  /** The record is verifiably in effect (manual is effective by definition). */
+  /** The record is verifiably in effect (cluster exists and files still match). */
   effective: boolean
   /** Recorded active cluster id. */
   clusterId?: string
   /** Recorded active cluster display name. */
   clusterName?: string
-  /** Which effector the record uses. */
+  /** Which effector the record uses; new records are `manual`. */
   effector?: KubeActivationEffector
-  /** Whether the shell-profile effector is available on this host. */
-  supported: boolean
-  /** The resolved profile, when one could be resolved. */
-  profile?: KubeProfileInfo
   /** Files the export would contain (either the requested cluster or the active one). */
   files?: string[]
   /** The joined KUBECONFIG value. */
   exportValue?: string
-  /** The shell line that would be written/shown. */
-  exportLine?: string
   /** Why the record is not effective. */
   drift?: KubeActivationDrift
-  /** First pre-existing KUBECONFIG reference line (outside the managed block). */
-  existingKubeconfigLine?: number
   /** Non-fatal path resolution warnings for the previewed cluster. */
   warnings?: KubeWarning[]
   /** Why the previewed cluster's files could not be resolved. */
   previewError?: string
+  /** Host process.env projection. */
+  hostEnv: KubeHostEnvStatus
+  /** One-time shell hook state. */
+  hook: KubeHookStatus
+  /** Legacy export block still present in a profile. */
+  legacy?: KubeLegacyBlock
 }
 
 /** Activate request. */
 export interface KubeActivateRequest {
   /** Cluster id. */
   id: string
-  /** Effector; defaults to shell-profile when omitted. */
+  /** Ignored (kept for old clients); activation always projects the state file and Host env. */
   effector?: KubeActivationEffector
-  /** Profile snapshot from the activation status (shell-profile only). */
+  /** Ignored (kept for old clients). */
   profile?: KubeFileSnapshot
 }
 
 /** Deactivate request. */
 export interface KubeDeactivateRequest {
-  /** Profile snapshot from the activation status (shell-profile only). */
+  /** Legacy profile snapshot, used only when a legacy export block is removed. */
+  profile?: KubeFileSnapshot
+}
+
+/** Install (or update) the one-time shell hook request. */
+export interface KubeHookInstallRequest {
+  /** Snapshot of the hook target file from the activation status. */
+  profile?: KubeFileSnapshot
+  /** Snapshot of the legacy profile block to migrate out. */
+  legacy?: KubeFileSnapshot
+}
+
+/** Remove the one-time shell hook request. */
+export interface KubeHookUninstallRequest {
+  /** Snapshot of the hook target file from the activation status. */
   profile?: KubeFileSnapshot
 }
 

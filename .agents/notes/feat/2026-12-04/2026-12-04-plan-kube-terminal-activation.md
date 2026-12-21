@@ -104,3 +104,14 @@ profile 不一致 E_ACTIVATION_DRIFT；manual 视为有效。
 对应 PRD AE-1…AE-10；单测覆盖 profile/store/activation/routes/service/tools/panel；门禁：
 test / typecheck / build / sync-shared:check / version:check / check:bundle；dev 实例用临时
 profile 手工验收。
+
+
+## 8. 取代
+
+本方案的终端生效方式已被 [2026-12-14 plan](./2026-12-14-plan-kube-agent-env.md) 取代：
+
+- D6（每次激活改写 profile 的受管理 export 块）→ 新方案 D-4：激活只写状态文件与宿主环境，
+  rc 只在用户安装一次性终端钩子时写。
+- D8（加载/停用/卸载不自动写 profile）→ 新方案保留「不自动改 rc」；激活/停用本身不再写 rc。
+- D2 的 `shell-profile` effector → 新记录一律 `manual`；旧 `shell-profile` 记录只读兼容，可用
+  `installHook(..., legacy?)` 迁移。旧 export 块仍由 `status.legacy` 报告，`deactivate` 按旧快照移除。

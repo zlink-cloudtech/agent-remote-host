@@ -22,6 +22,8 @@ import {
   type KubeDeleteResult,
   type KubeErrorBody,
   type KubeErrorCode,
+  type KubeHookInstallRequest,
+  type KubeHookUninstallRequest,
   type KubeRestoreRequest,
   type KubeRestoreResult,
 } from '../protocol.ts'
@@ -205,6 +207,20 @@ export class KubeApi {
   async deactivate(request: KubeDeactivateRequest = {}): Promise<KubeActivationStatus> {
     const response = await fetch(KUBE_API.deactivate, jsonBody(request))
     const body = await readJson<{ activation: KubeActivationStatus }>(KUBE_API.deactivate, response)
+    return body.activation
+  }
+
+  /** Install or update the one-time shell hook (optionally migrating a legacy block). */
+  async installHook(request: KubeHookInstallRequest = {}): Promise<KubeActivationStatus> {
+    const response = await fetch(KUBE_API.hookInstall, jsonBody(request))
+    const body = await readJson<{ activation: KubeActivationStatus }>(KUBE_API.hookInstall, response)
+    return body.activation
+  }
+
+  /** Remove the one-time shell hook. */
+  async uninstallHook(request: KubeHookUninstallRequest = {}): Promise<KubeActivationStatus> {
+    const response = await fetch(KUBE_API.hookUninstall, jsonBody(request))
+    const body = await readJson<{ activation: KubeActivationStatus }>(KUBE_API.hookUninstall, response)
     return body.activation
   }
 }

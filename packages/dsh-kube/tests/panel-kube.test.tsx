@@ -84,6 +84,8 @@ interface Capabilities {
   activationStatus: (id?: string) => Promise<KubeActivationStatus>
   activate: (request: unknown) => Promise<KubeActivationStatus>
   deactivate: (request: unknown) => Promise<KubeActivationStatus>
+  installHook: (request: unknown) => Promise<KubeActivationStatus>
+  uninstallHook: (request: unknown) => Promise<KubeActivationStatus>
 }
 
 /** The activation status the fake Host reports for one cluster. */
@@ -92,22 +94,21 @@ function effectiveStatus(id = 'k-1'): KubeActivationStatus {
   return {
     active,
     effective: active,
-    ...(active ? { clusterId: 'k-1', clusterName: 'prod-shanghai', effector: 'shell-profile' } : {}),
-    supported: true,
-    profile: {
-      path: '/home/u/.zshrc',
-      target: '/home/u/.zshrc',
-      shell: 'zsh',
-      source: 'configured',
-      exists: true,
-      readable: true,
-      writable: true,
-      snapshot: { path: '/home/u/.zshrc', mtimeMs: 1, size: 10, sha256: 'b'.repeat(64) },
-    },
+    ...(active ? { clusterId: 'k-1', clusterName: 'prod-shanghai', effector: 'manual' } : {}),
     files: [SNAPSHOT.writeTarget],
     exportValue: SNAPSHOT.writeTarget,
-    exportLine: "export KUBECONFIG='/home/u/.kube/config'",
-    existingKubeconfigLine: 3,
+    hostEnv: { enabled: true, applied: active },
+    hook: {
+      state: 'installed',
+      path: '/home/u/.zshenv',
+      target: '/home/u/.zshenv',
+      shell: 'zsh',
+      source: 'detected',
+      exists: true,
+      writable: true,
+      snapshot: { path: '/home/u/.zshenv', mtimeMs: 1, size: 10, sha256: 'b'.repeat(64) },
+      preview: '# >>> dsh-kube hook (v1) >>>\n# <<< dsh-kube hook (v1) <<<\n',
+    },
   }
 }
 
@@ -127,6 +128,8 @@ function makeApi(overrides: Partial<Capabilities> = {}): KubeApi {
     activationStatus: vi.fn(async (id?: string) => effectiveStatus(id ?? 'k-1')),
     activate: vi.fn(async (request: unknown) => effectiveStatus((request as { id: string }).id)),
     deactivate: vi.fn(async () => ({ ...effectiveStatus('k-1'), active: false, effective: false })),
+    installHook: vi.fn(async () => effectiveStatus('k-1')),
+    uninstallHook: vi.fn(async () => ({ ...effectiveStatus('k-1'), hook: { ...effectiveStatus('k-1').hook, state: 'missing' as const } })),
   }
   return { ...base, ...overrides } as unknown as KubeApi
 }
@@ -284,7 +287,7 @@ describe('KubePanel list and table', () => {
 
   it('shows activation drift and offers reactivation', async () => {
     const api = makeApi({
-      activationStatus: vi.fn(async () => ({ ...effectiveStatus('k-1'), effective: false, drift: 'missing-block' as const })),
+      activationStatus: vi.fn(async () => ({ ...effectiveStatus('k-1'), effective: false, drift: 'files-changed' as const })),
     })
     const container = await renderPanel(api)
 
@@ -432,5 +435,56 @@ describe('KubePanel undo', () => {
 
     const undo = buttonOf(container, '撤销上次切换')
     expect(undo?.disabled).toBe(true)
+  })
+})
+
+describe('KubePanel terminal hook', () => {
+  it('shows the installed hook and uninstalls it after confirmation', async () => {
+    const api = makeApi()
+    const container = await renderPanel(api)
+    expect(container.querySelector('[data-dsh-part="hook"]')?.getAttribute('data-hook-state')).toBe('installed')
+    expect(container.textContent).toContain('终端钩子：已安装')
+    await click(buttonOf(container, '卸载终端钩子'))
+    expect(container.textContent).toContain('将从 /home/u/.zshenv 移除 dsh-kube 钩子块')
+    await click(buttonOf(container, '确认卸载'))
+    await flush()
+    expect(api.uninstallHook).toHaveBeenCalledWith({ profile: { path: '/home/u/.zshenv', mtimeMs: 1, size: 10, sha256: 'b'.repeat(64) } })
+    expect(container.textContent).toContain('已卸载终端钩子')
+  })
+
+  it('installs the missing hook after showing the path and preview', async () => {
+    const base = effectiveStatus('k-1')
+    const missing: KubeActivationStatus = {
+      ...base,
+      hook: { ...base.hook, state: 'missing', snapshot: undefined, exists: false, writable: true },
+    }
+    const api = makeApi({ activationStatus: vi.fn(async () => missing) })
+    const container = await renderPanel(api)
+    expect(container.textContent).toContain('终端钩子：未安装')
+    await click(buttonOf(container, '安装终端钩子'))
+    expect(container.textContent).toContain('文件不存在，将新建')
+    expect(container.querySelector('[data-dsh-part="hook-preview"]')?.textContent).toContain('dsh-kube hook (v1)')
+    await click(buttonOf(container, '确认安装'))
+    await flush()
+    expect(api.installHook).toHaveBeenCalledWith({})
+    expect(container.textContent).toContain('已安装终端钩子')
+  })
+
+  it('offers migrating a legacy export block through the same hook dialog', async () => {
+    const legacySnapshot = { path: '/home/u/.zshrc', mtimeMs: 2, size: 20, sha256: 'c'.repeat(64) }
+    const base = effectiveStatus('k-1')
+    const legacyStatus: KubeActivationStatus = {
+      ...base,
+      hook: { ...base.hook, state: 'missing', snapshot: undefined, exists: false },
+      legacy: { path: '/home/u/.zshrc', snapshot: legacySnapshot, clusterId: 'k-1' },
+    }
+    const api = makeApi({ activationStatus: vi.fn(async () => legacyStatus) })
+    const container = await renderPanel(api)
+    expect(container.textContent).toContain('检测到旧版 export 块')
+    await click(buttonOf(container, '迁移旧激活块'))
+    expect(container.textContent).toContain('将同时移除旧的 export 块')
+    await click(buttonOf(container, '确认安装'))
+    await flush()
+    expect(api.installHook).toHaveBeenCalledWith({ legacy: legacySnapshot })
   })
 })
