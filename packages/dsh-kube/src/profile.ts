@@ -28,6 +28,12 @@ export const BLOCK_START = '# >>> dsh-kube active cluster (v1) >>>'
 /** End marker of the managed block. */
 export const BLOCK_END = '# <<< dsh-kube active cluster (v1) <<<'
 
+/** Start marker of the one-time shell hook block. */
+export const HOOK_START = '# >>> dsh-kube hook (v1) >>>'
+
+/** End marker of the one-time shell hook block. */
+export const HOOK_END = '# <<< dsh-kube hook (v1) <<<'
+
 /** Prefix of the diagnostic cluster line inside the block. */
 const BLOCK_CLUSTER_PREFIX = '# cluster: '
 
@@ -98,6 +104,8 @@ export interface WriteProfileOptions {
   mode: number
   /** Directory that receives the pre-write backups. */
   backupDir: string
+  /** Create the file when missing (hook target only); no backup is taken then. */
+  createIfMissing?: boolean
 }
 
 /** Whether the shell-profile effector is supported on this platform. */
@@ -261,6 +269,122 @@ export function removeBlock(text: string): string {
   return text.slice(0, existing.start) + text.slice(existing.end)
 }
 
+/** One complete shell-hook block. */
+export interface HookBlock {
+  /** Offset of the start marker. */
+  start: number
+  /** Offset just past the end marker line (including its newline). */
+  end: number
+  /** Raw block text. */
+  text: string
+}
+
+/** Result of scanning a profile for hook blocks. */
+export interface HookScan {
+  /** Complete hook blocks, in file order. */
+  hooks: HookBlock[]
+  /** True when a start marker has no matching end marker. */
+  malformed: boolean
+}
+
+/** Scan a profile for complete shell-hook blocks and malformed starts. */
+export function scanHooks(text: string): HookScan {
+  const lines = linesOf(text)
+  const hooks: HookBlock[] = []
+  let malformed = false
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!
+    if (line.content.trim() !== HOOK_START) continue
+    let endIndex = -1
+    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+      if (lines[cursor]!.content.trim() === HOOK_END) { endIndex = cursor; break }
+    }
+    if (endIndex === -1) { malformed = true; continue }
+    const start = line.start
+    const end = lines[endIndex]!.end
+    hooks.push({ start, end, text: text.slice(start, end) })
+    index = endIndex
+  }
+  return { hooks, malformed }
+}
+
+/** Replace the single hook block, or append one at EOF. */
+export function spliceHook(text: string, block: string, eol: string): string {
+  const scan = scanHooks(text)
+  if (scan.malformed) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains an unterminated dsh-kube hook; fix it by hand first')
+  if (scan.hooks.length > 1) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains more than one dsh-kube hook; fix it by hand first')
+  const existing = scan.hooks[0]
+  if (existing !== undefined) return text.slice(0, existing.start) + block + text.slice(existing.end)
+  if (text === '') return block
+  return text + (text.endsWith('\n') ? '' : eol) + block
+}
+
+/** Remove the single hook block; returns the same text when none exists. */
+export function removeHook(text: string): string {
+  const scan = scanHooks(text)
+  if (scan.malformed) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains an unterminated dsh-kube hook; fix it by hand first')
+  if (scan.hooks.length > 1) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains more than one dsh-kube hook; fix it by hand first')
+  const existing = scan.hooks[0]
+  if (existing === undefined) return text
+  return text.slice(0, existing.start) + text.slice(existing.end)
+}
+
+/**
+ * Render the one-time shell hook block (ends with a line break). The hook
+ * only reads the state file as plain text (never sources it) and syncs
+ * `KUBECONFIG` when the value changed since the last prompt.
+ */
+export function renderHook(options: { shell: KubeShellKind; statePath: string; eol: string }): string {
+  const eol = options.eol
+  const lines: string[] = [HOOK_START]
+  if (options.shell === 'fish') {
+    const q = quoteFish(options.statePath)
+    lines.push(
+      'function __dsh_kube_sync --on-event fish_prompt',
+      "    set -l __v ''",
+      `    if test -r ${q}`, 
+      `        read -l __v < ${q}`,
+      '    end',
+      "    set -l __prev ''",
+      '    if set -q __DSH_KUBE_SYNCED',
+      '        set __prev $__DSH_KUBE_SYNCED',
+      '    end',
+      '    if test "$__v" = "$__prev"',
+      '        return',
+      '    end',
+      '    if test -n "$__v"',
+      '        set -gx KUBECONFIG "$__v"',
+      '    else if test -n "$__prev"; and set -q KUBECONFIG; and test "$KUBECONFIG" = "$__prev"',
+      '        set -e KUBECONFIG',
+      '    end',
+      '    set -gx __DSH_KUBE_SYNCED "$__v"',
+      'end',
+      '__dsh_kube_sync',
+    )
+  } else {
+    const q = quotePosix(options.statePath)
+    lines.push(
+      '__dsh_kube_sync() {',
+      '  local __v=',
+      `  [[ -r ${q} ]] && IFS= read -r __v < ${q}`,
+      '  [[ "$__v" == "${__DSH_KUBE_SYNCED-}" ]] && return 0',
+      '  if [[ -n "$__v" ]]; then export KUBECONFIG="$__v"',
+      '  elif [[ -n "${__DSH_KUBE_SYNCED-}" && "${KUBECONFIG-}" == "$__DSH_KUBE_SYNCED" ]]; then unset KUBECONFIG',
+      '  fi',
+      '  export __DSH_KUBE_SYNCED="$__v"',
+      '}',
+      '__dsh_kube_sync',
+    )
+    if (options.shell === 'zsh') {
+      lines.push('[[ -o interactive ]] && autoload -Uz add-zsh-hook && add-zsh-hook precmd __dsh_kube_sync')
+    } else if (options.shell === 'bash') {
+      lines.push('case ";${PROMPT_COMMAND-};" in *";__dsh_kube_sync;"*) ;; *) PROMPT_COMMAND="__dsh_kube_sync${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac')
+    }
+  }
+  lines.push(HOOK_END)
+  return lines.join(eol) + eol
+}
+
 /** Map a filesystem error onto a stable profile error. */
 function profileError(error: unknown, action: string): KubeError {
   const code = typeof error === 'object' && error !== null && 'code' in error
@@ -320,7 +444,7 @@ async function canAccess(path: string, mode: number): Promise<boolean> {
 /** Infer the export syntax from the profile file name. */
 export function inferShell(path: string): KubeShellKind {
   const name = basename(path).toLowerCase()
-  if (name.endsWith('.zshrc') || name.endsWith('.zsh')) return 'zsh'
+  if (name.endsWith('.zshrc') || name.endsWith('.zsh') || name.endsWith('.zshenv') || name.endsWith('.zprofile') || name.endsWith('.zlogin')) return 'zsh'
   if (name.endsWith('.fish')) return 'fish'
   if (name.endsWith('.ps1')) return 'powershell'
   if (name.endsWith('.bashrc') || name.endsWith('.bash_profile') || name.endsWith('.bash')) return 'bash'
@@ -403,6 +527,69 @@ export function profileSnapshotMatches(expected: KubeFileSnapshot | undefined, a
     expected.sha256 === actual.sha256
 }
 
+/** The file the one-time shell hook would be written into. */
+export interface HookTargetInfo {
+  /** Path as configured/detected (shown to the user). */
+  path: string
+  /** Real path actually written (symlinks resolved). */
+  target: string
+  /** Hook syntax for this file. */
+  shell: KubeShellKind
+  /** Whether the path came from the setting or detection. */
+  source: 'configured' | 'detected'
+  /** Whether the target exists as a regular file. */
+  exists: boolean
+  /** Whether the target can be read. */
+  readable: boolean
+  /** Whether the target can be written (or created when missing). */
+  writable: boolean
+}
+
+/** Resolve the hook target for one shell; undefined when the shell is unsupported. */
+function hookPathFor(shell: KubeShellKind, home: string, env: NodeJS.ProcessEnv): string | undefined {
+  if (shell === 'zsh') {
+    return env.ZDOTDIR !== undefined && env.ZDOTDIR.trim() !== ''
+      ? join(expandHome(env.ZDOTDIR, home), '.zshenv')
+      : join(home, '.zshenv')
+  }
+  if (shell === 'bash') return join(home, '.bashrc')
+  if (shell === 'fish') {
+    return env.XDG_CONFIG_HOME !== undefined && env.XDG_CONFIG_HOME.trim() !== ''
+      ? join(expandHome(env.XDG_CONFIG_HOME, home), 'fish', 'config.fish')
+      : join(home, '.config', 'fish', 'config.fish')
+  }
+  return undefined
+}
+
+/** Resolve the hook target: the configured override, else the detected shell's startup file. */
+export async function resolveHookTarget(options: ResolveProfileOptions): Promise<HookTargetInfo | undefined> {
+  if (options.platform === 'win32') return undefined
+  const configured = (options.configuredPath ?? '').trim()
+  let path: string | undefined
+  let shell: KubeShellKind | undefined
+  let source: 'configured' | 'detected' = 'detected'
+  if (configured !== '') {
+    path = expandHome(configured, options.home)
+    shell = inferShell(path)
+    source = 'configured'
+    if (shell === 'posix') shell = (await detectShell(options)) ?? undefined
+  } else {
+    shell = await detectShell(options)
+    if (shell !== undefined) path = hookPathFor(shell, options.home, options.env)
+  }
+  if (path === undefined || shell === undefined || shell === 'powershell' || shell === 'posix') return undefined
+  const info = await describeProfile(path, shell, source)
+  if (!info.exists) {
+    let creatable = false
+    try {
+      const parent = dirname(path)
+      creatable = (await stat(parent)).isDirectory() && await canAccess(parent, 2)
+    } catch { /* parent missing or unreadable */ }
+    return { ...info, writable: creatable }
+  }
+  return info
+}
+
 /** Keep only the newest backups. */
 async function pruneBackups(directory: string): Promise<void> {
   try {
@@ -436,7 +623,11 @@ async function backupProfile(target: string, backupDir: string): Promise<void> {
 
 /** Back the profile up, then replace it atomically through a same-directory temp file. */
 export async function writeProfileAtomic(options: WriteProfileOptions): Promise<void> {
-  await backupProfile(options.target, options.backupDir)
+  let missing = false
+  if (options.createIfMissing === true) {
+    try { await stat(options.target) } catch (error) { missing = (error as NodeJS.ErrnoException).code === 'ENOENT' }
+  }
+  if (!missing) await backupProfile(options.target, options.backupDir)
   const tmp = join(
     dirname(options.target),
     '.' + basename(options.target) + '.dsh-kube-' + process.pid + '-' + randomBytes(4).toString('hex') + '.tmp',

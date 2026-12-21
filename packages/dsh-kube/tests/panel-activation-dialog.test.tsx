@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
- * ActivationDialog behaviour: the visible file/profile summary, the two
- * effectors, the disabled shell button when the profile is not writable, and
- * the stale-file path.
+ * ActivationDialog behaviour: the visible file/export summary, the immediate
+ * effect hint, the hostEnv-off warning and the stale-file path.
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -27,21 +26,18 @@ function status(extra: Partial<KubeActivationStatus> = {}): KubeActivationStatus
   return {
     active: false,
     effective: false,
-    supported: true,
-    profile: {
-      path: '/home/u/.zshrc',
-      target: '/home/u/.zshrc',
+    hostEnv: { enabled: true, applied: false },
+    hook: {
+      state: 'missing',
+      path: '/home/u/.zshenv',
+      target: '/home/u/.zshenv',
       shell: 'zsh',
-      source: 'configured',
+      source: 'detected',
       exists: true,
-      readable: true,
       writable: true,
-      snapshot: { path: '/home/u/.zshrc', mtimeMs: 1, size: 10, sha256: 'a'.repeat(64) },
     },
     files: ['/home/u/.kube/config'],
     exportValue: '/home/u/.kube/config',
-    exportLine: "export KUBECONFIG='/home/u/.kube/config'",
-    existingKubeconfigLine: 4,
     ...extra,
   }
 }
@@ -55,7 +51,7 @@ afterEach(() => {
 
 async function renderDialog(overrides: {
   status?: KubeActivationStatus
-  onActivate?: (effector: 'shell-profile' | 'manual') => Promise<void>
+  onActivate?: () => Promise<void>
 } = {}): Promise<{ container: HTMLElement; onActivate: ReturnType<typeof vi.fn>; onClose: ReturnType<typeof vi.fn>; onStale: ReturnType<typeof vi.fn> }> {
   const onActivate = vi.fn(overrides.onActivate ?? (async () => undefined))
   const onClose = vi.fn()
@@ -89,52 +85,39 @@ async function click(element: HTMLElement | undefined): Promise<void> {
 }
 
 describe('ActivationDialog', () => {
-  it('shows the files, profile and export line, and activates in the profile', async () => {
+  it('shows the files and export value and activates immediately', async () => {
     const view = await renderDialog()
     expect(view.container.textContent).toContain('prod-shanghai')
-    expect(view.container.textContent).toContain('/home/u/.zshrc')
     expect(view.container.textContent).toContain('/home/u/.kube/config')
-    expect(view.container.textContent).toContain("export KUBECONFIG='/home/u/.kube/config'")
-    expect(view.container.textContent).toContain('第 4 行已有 KUBECONFIG')
+    expect(view.container.textContent).toContain('立即生效')
 
-    await click(buttonOf(view.container, '激活并写入终端配置'))
-    expect(view.onActivate).toHaveBeenCalledWith('shell-profile')
+    await click(buttonOf(view.container, '激活'))
+    expect(view.onActivate).toHaveBeenCalledTimes(1)
+    expect(view.onActivate).toHaveBeenCalledWith()
     expect(view.onClose).toHaveBeenCalled()
   })
 
-  it('offers manual activation', async () => {
-    const view = await renderDialog()
-    await click(buttonOf(view.container, '仅标记为激活（我自行设置 KUBECONFIG）'))
-    expect(view.onActivate).toHaveBeenCalledWith('manual')
+  it('warns when the Host environment export is off', async () => {
+    const view = await renderDialog({ status: status({ hostEnv: { enabled: false, applied: false } }) })
+    expect(view.container.textContent).toContain('宿主环境导出已关闭')
   })
 
-  it('disables the profile action when the profile is not writable', async () => {
-    const view = await renderDialog({
-      status: status({
-        supported: true,
-        profile: {
-          path: '/home/u/.zshrc',
-          target: '/home/u/.zshrc',
-          shell: 'zsh',
-          source: 'configured',
-          exists: true,
-          readable: true,
-          writable: false,
-          snapshot: { path: '/home/u/.zshrc', mtimeMs: 1, size: 10, sha256: 'a'.repeat(64) },
-        },
-      }),
-    })
-    expect(buttonOf(view.container, '激活并写入终端配置')?.disabled).toBe(true)
-    expect(buttonOf(view.container, '仅标记为激活（我自行设置 KUBECONFIG）')?.disabled).toBe(false)
-  })
-
-  it('reports a stale profile and asks the parent to refresh', async () => {
+  it('reports a stale status and asks the parent to refresh', async () => {
     const view = await renderDialog({
       onActivate: async () => { throw new KubeApiError('changed', 409, 'E_STALE_FILE') },
     })
-    await click(buttonOf(view.container, '激活并写入终端配置'))
+    await click(buttonOf(view.container, '激活'))
     expect(view.onStale).toHaveBeenCalled()
     expect(view.container.textContent).toContain('已被外部修改')
+    expect(view.onClose).not.toHaveBeenCalled()
+  })
+
+  it('shows a rejected activation error inline', async () => {
+    const view = await renderDialog({
+      onActivate: async () => { throw new Error('state file write failed') },
+    })
+    await click(buttonOf(view.container, '激活'))
+    expect(view.container.textContent).toContain('state file write failed')
     expect(view.onClose).not.toHaveBeenCalled()
   })
 })

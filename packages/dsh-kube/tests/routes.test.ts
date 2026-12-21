@@ -33,6 +33,7 @@ interface Fixture {
   kubeconfig: string
   profile: string
   view: unknown
+  env: NodeJS.ProcessEnv
 }
 
 /** The merged view fixture. */
@@ -55,18 +56,20 @@ function makeFixture(): Fixture {
   const profile = join(dir, '.zshrc')
   writeFileSync(profile, 'export FOO=1\n', { encoding: 'utf8', mode: 0o600 })
   const store = new ClusterStore(join(dir, 'dsh-kube.json'))
+  const env: NodeJS.ProcessEnv = { SHELL: '/bin/zsh' }
   const engine = new KubeEngine(store, {
     kubectlPath: fake.bin,
     backups: new BackupStore(join(dir, 'backups')),
     home: dir,
     shellProfilePath: profile,
     profileBackups: join(dir, 'profile-backups'),
-    env: { SHELL: '/bin/zsh' },
+    env,
     platform: 'darwin',
+    stateFile: join(dir, 'dsh-kube.active'),
   })
   const cluster = store.create({ name: 'prod', kubeconfigPaths: [kubeconfig] })
   store.setActivation({ clusterId: cluster.id, effector: 'manual', files: [kubeconfig], activatedAt: Date.now() })
-  return { dir, store, engine, clusterId: cluster.id, kubeconfig, profile, view: VIEW }
+  return { dir, store, engine, clusterId: cluster.id, kubeconfig, profile, view: VIEW, env }
 }
 
 /** Start one HTTP server dispatching the exact-path routes. */
@@ -167,11 +170,11 @@ describe('admission fence', () => {
     expect(built.every(route => route.auth === 'anonymous')).toBe(true)
   })
 
-  it('exposes exactly the nine documented paths and nothing for resources or logs', () => {
+  it('exposes exactly the eleven documented paths and nothing for resources or logs', () => {
     const built = routes()
     const paths = built.map(route => route.path).sort()
     expect(paths).toEqual([...Object.values(KUBE_API)].sort())
-    expect(paths).toHaveLength(9)
+    expect(paths).toHaveLength(11)
     for (const forbidden of ['/api/dsh-kube/pods', '/api/dsh-kube/logs', '/api/dsh-kube/describe', '/api/dsh-kube/exec']) {
       expect(paths).not.toContain(forbidden)
     }
@@ -197,6 +200,8 @@ describe('method dispatch', () => {
       ['GET', KUBE_API.useContext],
       ['POST', KUBE_API.backups + '?id=' + fixture.clusterId],
       ['GET', KUBE_API.restore],
+      ['GET', KUBE_API.hookInstall],
+      ['GET', KUBE_API.hookUninstall],
     ]
     for (const [method, path] of cases) {
       const reply = await call(server.port, method, path)
@@ -367,44 +372,53 @@ describe('activation', () => {
     expect(activation.effective).toBe(true)
     expect(activation.effector).toBe('manual')
     expect(activation.files).toEqual([fixture.kubeconfig])
+    expect(activation.hostEnv).toEqual({ enabled: true, applied: false })
+    expect((activation.hook as Record<string, unknown>).state).toBe('missing')
   })
 
-  it('activates in the shell profile and deactivates with the profile snapshot', async () => {
-    const before = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
-    const snapshot = (before.json.activation as { profile: { snapshot: unknown } }).profile.snapshot
-    const activated = await call(server.port, 'POST', KUBE_API.activate, {
-      id: fixture.clusterId,
-      effector: 'shell-profile',
-      profile: snapshot,
-    })
+  it('activates through the state file and Host env, then deactivates', async () => {
+    const activated = await call(server.port, 'POST', KUBE_API.activate, { id: fixture.clusterId, effector: 'shell-profile' })
     expect(activated.status).toBe(200)
     expect((activated.json.activation as Record<string, unknown>).effective).toBe(true)
-    expect(readFileSync(fixture.profile, 'utf8')).toContain('# >>> dsh-kube active cluster (v1) >>>')
+    expect(readFileSync(join(fixture.dir, 'dsh-kube.active'), 'utf8')).toBe(fixture.kubeconfig + '\n')
+    expect(fixture.env.KUBECONFIG).toBe(fixture.kubeconfig)
+    expect(readFileSync(fixture.profile, 'utf8')).toBe('export FOO=1\n')
 
-    const after = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
-    const nextSnapshot = (after.json.activation as { profile: { snapshot: unknown } }).profile.snapshot
-    const deactivated = await call(server.port, 'POST', KUBE_API.deactivate, { profile: nextSnapshot })
+    const deactivated = await call(server.port, 'POST', KUBE_API.deactivate, {})
     expect(deactivated.status).toBe(200)
     expect((deactivated.json.activation as Record<string, unknown>).active).toBe(false)
+    expect(fixture.env.KUBECONFIG).toBeUndefined()
+  })
+
+  it('installs and removes the shell hook with its snapshot', async () => {
+    const before = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
+    const hook = (before.json.activation as { hook: { snapshot?: unknown } }).hook
+    expect(hook.snapshot).toBeDefined()
+    const installed = await call(server.port, 'POST', KUBE_API.hookInstall, { profile: hook.snapshot })
+    expect(installed.status).toBe(200)
+    expect((installed.json.activation as { hook: { state: string } }).hook.state).toBe('installed')
+    expect(readFileSync(fixture.profile, 'utf8')).toContain('# >>> dsh-kube hook (v1) >>>')
+
+    const after = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
+    const nextSnapshot = (after.json.activation as { hook: { snapshot?: unknown } }).hook.snapshot
+    const removed = await call(server.port, 'POST', KUBE_API.hookUninstall, { profile: nextSnapshot })
+    expect(removed.status).toBe(200)
+    expect((removed.json.activation as { hook: { state: string } }).hook.state).toBe('missing')
     expect(readFileSync(fixture.profile, 'utf8')).toBe('export FOO=1\n')
   })
 
-  it('refuses a stale profile snapshot instead of overwriting it', async () => {
+  it('refuses a stale hook snapshot instead of overwriting it', async () => {
     const before = await call(server.port, 'GET', KUBE_API.activation + '?cluster=' + fixture.clusterId)
-    const snapshot = (before.json.activation as { profile: { snapshot: unknown } }).profile.snapshot
+    const snapshot = (before.json.activation as { hook: { snapshot?: unknown } }).hook.snapshot
     writeFileSync(fixture.profile, 'export FOO=1\n# external\n')
-    const result = await call(server.port, 'POST', KUBE_API.activate, {
-      id: fixture.clusterId,
-      effector: 'shell-profile',
-      profile: snapshot,
-    })
+    const result = await call(server.port, 'POST', KUBE_API.hookInstall, { profile: snapshot })
     expect(result.status).toBe(409)
     expect(result.json.code).toBe('E_STALE_FILE')
     expect(readFileSync(fixture.profile, 'utf8')).toBe('export FOO=1\n# external\n')
   })
 
   it('refuses to delete the active cluster', async () => {
-    const activated = await call(server.port, 'POST', KUBE_API.activate, { id: fixture.clusterId, effector: 'manual' })
+    const activated = await call(server.port, 'POST', KUBE_API.activate, { id: fixture.clusterId })
     expect(activated.status).toBe(200)
     const removed = await call(server.port, 'DELETE', KUBE_API.cluster + '?id=' + fixture.clusterId)
     expect(removed.status).toBe(409)

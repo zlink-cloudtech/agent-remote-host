@@ -51,6 +51,8 @@ function makeFixture(register = true): Fixture & { clusterId: string } {
     commandTimeoutMs: 10_000,
     backups: new BackupStore(join(dir, 'backups')),
     home: dir,
+    env: {},
+    stateFile: join(dir, 'dsh-kube.active'),
   })
   const cluster = register ? store.create({ name: 'prod', kubeconfigPaths: [kubeconfig] }) : undefined
   if (cluster !== undefined) {
@@ -148,7 +150,7 @@ describe('read', () => {
   it('reports a kubectl that cannot be resolved', async () => {
     const { store, dir } = makeFixture(false)
     const cluster = store.create({ name: 'x', kubeconfigPaths: [join(dir, 'config')] })
-    const engine = new KubeEngine(store, { kubectlPath: join(dir, 'no-such-kubectl') })
+    const engine = new KubeEngine(store, { kubectlPath: join(dir, 'no-such-kubectl'), env: {}, stateFile: join(dir, 'dsh-kube.active') })
     const error = await engine.read(cluster.id).catch(caught => caught)
     expect((error as KubeError).code).toBe('E_KUBECTL_NOT_FOUND')
     expect((error as Error).message).toContain('kubectlPath')
@@ -245,13 +247,14 @@ describe('apply', () => {
     expect(await engine.backupsOf(clusterId)).toHaveLength(2)
   })
 
-  it('reports a write target that cannot be read', async () => {
+  it('reports drift when the active cluster\'s kubeconfig disappears', async () => {
     const { engine, clusterId, dir, store } = makeFixture()
     const cluster = store.create({ name: 'broken', kubeconfigPaths: [join(dir, 'config')] })
     void clusterId
     store.setActivation({ clusterId: cluster.id, effector: 'manual', files: [join(dir, 'config')], activatedAt: Date.now() })
     rmSync(join(dir, 'config'))
-    expect(await codeOf(engine.apply(cluster.id, 'staging'))).toBe('E_NO_KUBECONFIG')
+    // The activation is only effective while the resolved files still match the record.
+    expect(await codeOf(engine.apply(cluster.id, 'staging'))).toBe('E_ACTIVATION_DRIFT')
   })
 })
 

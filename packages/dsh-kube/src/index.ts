@@ -57,8 +57,10 @@ export interface Config {
   kubectlPath?: string
   /** Ceiling for one kubectl invocation in milliseconds. */
   commandTimeoutMs?: number
-  /** Shell profile to write the active KUBECONFIG export into; empty auto-detects. */
+  /** Shell hook file override (zsh .zshenv, bash .bashrc or fish config.fish); empty auto-detects. */
   shellProfilePath?: string
+  /** Project the active KUBECONFIG onto the Host process.env so agent shells inherit it. */
+  exportToHost?: boolean
 }
 
 /** The stable reference a `volatile()` config field resolves to; its owner updates it in place. */
@@ -77,6 +79,7 @@ export interface ResolvedConfig {
   kubectlPath?: ConfigField<string>
   commandTimeoutMs?: ConfigField<number>
   shellProfilePath?: ConfigField<string>
+  exportToHost?: ConfigField<boolean>
 }
 
 /**
@@ -93,7 +96,9 @@ export const Config = z.object({
   commandTimeoutMs: z.number().step(1).min(1_000).max(600_000).default(DEFAULT_COMMAND_TIMEOUT_MS).volatile()
     .description('Ceiling for one kubectl config invocation in milliseconds.'),
   shellProfilePath: z.string().default('').volatile()
-    .description('Shell profile that receives the active KUBECONFIG export; empty auto-detects zsh/bash/fish.'),
+    .description('Shell hook file override (zsh .zshenv, bash .bashrc or fish config.fish); empty auto-detects.'),
+  exportToHost: z.boolean().default(true).volatile()
+    .description('Set the Host process.env KUBECONFIG to the active cluster so agent shells inherit it.'),
 })
 
 /** Schema defaults, re-read for hand-built test contexts (the loader applies them normally). */
@@ -101,6 +106,7 @@ const DEFAULT_ENABLED = true
 const DEFAULT_ANNOUNCE = false
 const DEFAULT_KUBECTL_PATH = ''
 const DEFAULT_SHELL_PROFILE_PATH = ''
+const DEFAULT_EXPORT_TO_HOST = true
 
 /** Read one resolved config field, following the live reference the schema produces. */
 function readConfigField<T>(field: ConfigField<T> | undefined, fallback: T): T {
@@ -136,7 +142,7 @@ const SECTION_ORDER = PLUGIN_TOOL_SECTION_ORDERS.ssh + 10
 const KUBE_TOOL_NAMES = ['kube_list_contexts'] as const
 
 /** Model-facing announcement: plugin presence, capability and limits. */
-export const KUBE_GUIDANCE = '本机已安装 dsh-kube 插件（Kubernetes context 管理）：侧边栏「远程」面板的 K8s 标签（壳缺席时为独立「K8s」入口）。能力：登记集群＝名称 + kubeconfig 路径（可多条，文件或目录），读取合并视图的 current-context 与 context 列表；用户必须先在 GUI 中把一个集群「激活到终端」（写入终端 KUBECONFIG 或手动标记），激活后才能经二次确认切换该集群的当前 context。kube_list_contexts 只读列出已登记集群、各集群的 context 列表与激活集群的当前 context；没有切换或激活工具——切换会改变使用该 KUBECONFIG 的终端行为，必须由用户在 GUI 里确认。限制：全程只走本地 kubectl config，不连接集群、不浏览资源、不执行 exec/日志/apply；工具与服务面只给集群与 context 名称，不含 kubeconfig 路径、终端 profile 路径、export 值、文件内容或任何凭据；未登记的集群请引导用户去 GUI 添加，不得臆造。用户提到「k8s / kubernetes / 集群 / context / kubeconfig / 切换上下文 / 激活」时即指本插件。'
+export const KUBE_GUIDANCE = '本机已安装 dsh-kube 插件（Kubernetes context 管理）：侧边栏「远程」面板的 K8s 标签（壳缺席时为独立「K8s」入口）。能力：登记集群＝名称 + kubeconfig 路径（可多条，文件或目录），读取合并视图的 current-context 与 context 列表；用户必须先在 GUI 中把一个集群「激活到终端」；激活后本会话 shell 的 KUBECONFIG 指向激活集群（宿主进程环境变量），新开的终端与已装 shell 钩子的 zsh/fish 也生效，激活后才能经二次确认切换该集群的当前 context。kube_list_contexts 只读列出已登记集群、各集群的 context 列表与激活集群的当前 context；没有切换或激活工具——切换会改变使用该 KUBECONFIG 的终端行为，必须由用户在 GUI 里确认。限制：全程只走本地 kubectl config，不连接集群、不浏览资源、不执行 exec/日志/apply；工具与服务面只给集群与 context 名称，不含 kubeconfig 路径、终端 profile 路径、export 值、文件内容或任何凭据；未登记的集群请引导用户去 GUI 添加，不得臆造。用户提到「k8s / kubernetes / 集群 / context / kubeconfig / 切换上下文 / 激活」时即指本插件。'
 
 /**
  * Project one cluster summary onto the service face.
@@ -190,6 +196,7 @@ function applyImpl(ctx: Context, config?: ResolvedConfig): void {
     kubectlPath: readConfigField(config?.kubectlPath, DEFAULT_KUBECTL_PATH),
     commandTimeoutMs: readConfigField(config?.commandTimeoutMs, DEFAULT_COMMAND_TIMEOUT_MS),
     shellProfilePath: readConfigField(config?.shellProfilePath, DEFAULT_SHELL_PROFILE_PATH),
+    exportToHost: readConfigField(config?.exportToHost, DEFAULT_EXPORT_TO_HOST),
   })
   ctx.effect(() => () => { engine.dispose() }, 'dsh-kube: engine')
 
@@ -226,6 +233,7 @@ function applyImpl(ctx: Context, config?: ResolvedConfig): void {
       kubectlPath: readConfigField(config?.kubectlPath, DEFAULT_KUBECTL_PATH),
       commandTimeoutMs: readConfigField(config?.commandTimeoutMs, DEFAULT_COMMAND_TIMEOUT_MS),
       shellProfilePath: readConfigField(config?.shellProfilePath, DEFAULT_SHELL_PROFILE_PATH),
+      exportToHost: readConfigField(config?.exportToHost, DEFAULT_EXPORT_TO_HOST),
     })
     const value = resolve()
     const wantSection = value.enabled && value.announceToAgent
@@ -246,6 +254,7 @@ function applyImpl(ctx: Context, config?: ResolvedConfig): void {
         disposeService()
         disposeService = undefined
       }
+      engine.restoreHostEnv()
       return
     }
     if (wantSection && disposeSection === undefined) {
@@ -278,6 +287,11 @@ function applyImpl(ctx: Context, config?: ResolvedConfig): void {
     if (disposeService === undefined && typeof (ctx as { provide?: unknown }).provide === 'function') {
       disposeService = ctx.provide(DSH_KUBE_SERVICE, createKubeService(engine))
     }
+    // Re-derive the state-file and Host-env projections from the activation
+    // record: at startup (after a DSH restart) and after every volatile edit.
+    void engine.syncProjection().catch(error => {
+      console.warn('[dsh-kube] could not sync the active KUBECONFIG projection:', error instanceof Error ? error.message : error)
+    })
   }
 
   // A settings edit is committed into this instance's config references and

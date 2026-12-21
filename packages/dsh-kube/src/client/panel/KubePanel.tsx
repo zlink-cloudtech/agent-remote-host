@@ -12,12 +12,13 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ComponentType, ReactElement } from 'react'
-import type { KubeActivationEffector, KubeActivationStatus, KubeBackupInfo, KubeClusterSummary, KubeContextRow, KubeContextsResult } from '../../protocol.ts'
+import type { KubeActivationStatus, KubeBackupInfo, KubeClusterSummary, KubeContextRow, KubeContextsResult, KubeFileSnapshot, KubeHookStatus } from '../../protocol.ts'
 import { KubeApi, KubeApiError } from '../api.ts'
 import { errorMessage, tt } from '../locales.ts'
 import { ActivationDialog, driftText } from './ActivationDialog.tsx'
 import { ApplyDialog } from './ApplyDialog.tsx'
 import { ClusterDialog } from './ClusterDialog.tsx'
+import { HookDialog } from './HookDialog.tsx'
 import type { KubePanelController } from './controller.ts'
 import css from './panel.module.css'
 
@@ -35,6 +36,7 @@ type PanelDialog =
   | { kind: 'apply'; target: KubeContextRow }
   | { kind: 'restore'; backup: KubeBackupInfo }
   | { kind: 'activate' }
+  | { kind: 'hook'; mode: 'install' | 'uninstall' }
 
 /** The status dot a cluster row shows. */
 type ClusterDot = 'ok' | 'error' | 'inactive' | 'unknown'
@@ -126,6 +128,18 @@ function fileStatusText(status: KubeFileRow['status']): string {
 function describeFailure(cause: unknown): { message: string; code?: KubeApiError['code'] } {
   if (cause instanceof KubeApiError) return { message: cause.message, code: cause.code }
   return { message: errorMessage(cause) }
+}
+
+/** Localized text of the one-time terminal hook state. */
+function hookStateText(hook: KubeHookStatus): string {
+  const path = hook.path ?? ''
+  switch (hook.state) {
+    case 'installed': return tt('hook.state.installed', { path })
+    case 'missing': return tt('hook.state.missing', { path })
+    case 'outdated': return tt('hook.state.outdated', { path })
+    case 'ambiguous': return tt('hook.state.ambiguous', { path })
+    default: return tt('hook.state.unsupported')
+  }
 }
 
 /** The two-column Kubernetes context page. */
@@ -262,10 +276,10 @@ export function KubePanel({ controller, api }: KubePanelProps) {
     const fresh = controller.getSnapshot()
     const status = fresh.activation
     const id = fresh.clusterId
-    if (!window.confirm(tt('activation.deactivateConfirm', { profile: status?.profile?.path ?? '' }))) return
+    if (!window.confirm(tt('activation.deactivateConfirm'))) return
     controller.setBusy(true)
     try {
-      await api.deactivate(status?.profile?.snapshot !== undefined ? { profile: status.profile.snapshot } : {})
+      await api.deactivate(status?.legacy?.snapshot !== undefined ? { profile: status.legacy.snapshot } : {})
       if (mountedRef.current) setNotice(tt('activation.deactivated'))
       await loadClusters()
       if (id !== undefined) {
@@ -280,26 +294,42 @@ export function KubePanel({ controller, api }: KubePanelProps) {
   }
 
   /** Activate the selected cluster; the dialog turns failures into inline copy. */
-  const submitActivate = async (effector: KubeActivationEffector): Promise<void> => {
+  const submitActivate = async (): Promise<void> => {
     const fresh = controller.getSnapshot()
     const cluster = fresh.clusters.find(candidate => candidate.id === fresh.clusterId)
-    const status = fresh.activation
-    if (cluster === undefined || status === undefined) throw new Error(tt('detail.loading'))
+    if (cluster === undefined) throw new Error(tt('detail.loading'))
     controller.setBusy(true)
     try {
-      const result = await api.activate({
-        id: cluster.id,
-        effector,
-        ...(effector === 'shell-profile' && status.profile?.snapshot !== undefined ? { profile: status.profile.snapshot } : {}),
-      })
-      if (mountedRef.current) {
-        setNotice(effector === 'manual'
-          ? tt('activation.manualSuccess')
-          : tt('activation.success', { profile: result.profile?.path ?? status.profile?.path ?? '' }))
-      }
+      await api.activate({ id: cluster.id })
+      if (mountedRef.current) setNotice(tt('activation.success'))
       await loadClusters()
       await loadActivation(cluster.id)
       await loadContexts(cluster.id)
+    } finally {
+      if (mountedRef.current) controller.setBusy(false)
+    }
+  }
+
+  /** Install/update or remove the one-time shell hook; errors bubble to the dialog. */
+  const submitHook = async (
+    mode: 'install' | 'uninstall',
+    snapshot: KubeFileSnapshot | undefined,
+    legacySnapshot: KubeFileSnapshot | undefined,
+  ): Promise<void> => {
+    const id = controller.getSnapshot().clusterId
+    controller.setBusy(true)
+    try {
+      if (mode === 'install') {
+        await api.installHook({
+          ...(snapshot !== undefined ? { profile: snapshot } : {}),
+          ...(legacySnapshot !== undefined ? { legacy: legacySnapshot } : {}),
+        })
+        if (mountedRef.current) setNotice(tt('hook.installed'))
+      } else {
+        await api.uninstallHook(snapshot !== undefined ? { profile: snapshot } : {})
+        if (mountedRef.current) setNotice(tt('hook.uninstalled'))
+      }
+      if (id !== undefined) await loadActivation(id)
     } finally {
       if (mountedRef.current) controller.setBusy(false)
     }
@@ -388,23 +418,15 @@ export function KubePanel({ controller, api }: KubePanelProps) {
     if (activation === undefined) return { kind: undefined, text: tt('activation.bar.reading') }
     if (activation.active) {
       if (activation.effective) {
-        if (activation.effector === 'manual') {
-          return {
-            kind: 'ok',
-            text: tt('activation.bar.manual', { cluster: activation.clusterName ?? activation.clusterId ?? '' }),
-          }
-        }
         return {
           kind: 'ok',
           text: tt('activation.bar.active', {
             cluster: activation.clusterName ?? activation.clusterId ?? '',
-            profile: activation.profile?.path ?? '',
           }),
         }
       }
       return { kind: 'error', text: tt('activation.bar.drift', { reason: driftText(activation.drift) }) }
     }
-    if (!activation.supported) return { kind: undefined, text: tt('activation.bar.unsupported') }
     return { kind: undefined, text: tt('activation.bar.inactive') }
   })()
 
@@ -466,6 +488,44 @@ export function KubePanel({ controller, api }: KubePanelProps) {
               <button type="button" className={css.ghostButton} disabled={snapshot.busy} onClick={() => { void deactivate() }}>
                 {tt('activation.deactivate')}
               </button>
+            )}
+          </div>
+        )}
+        {snapshot.clusters.length > 0 && activation !== undefined && (
+          <div className={css.banner} data-dsh-part="hook" data-hook-state={activation.hook.state}>
+            <span className={css.activationText}>{hookStateText(activation.hook)}</span>
+            {(activation.hook.state === 'installed' || activation.hook.state === 'outdated') && (
+              <button
+                type="button"
+                className={css.ghostButton}
+                disabled={snapshot.busy}
+                onClick={() => { setDialog({ kind: 'hook', mode: 'uninstall' }) }}
+              >
+                {tt('hook.uninstall')}
+              </button>
+            )}
+            {(activation.hook.state === 'missing' || activation.hook.state === 'outdated') && (
+              <button
+                type="button"
+                className={css.ghostButton}
+                disabled={snapshot.busy || activation.hook.writable === false}
+                onClick={() => { setDialog({ kind: 'hook', mode: 'install' }) }}
+              >
+                {tt('hook.install')}
+              </button>
+            )}
+            {activation.legacy !== undefined && (
+              <>
+                <span className={css.hint}>{tt('legacy.hint', { path: activation.legacy.path })}</span>
+                <button
+                  type="button"
+                  className={css.ghostButton}
+                  disabled={snapshot.busy || activation.hook.state === 'unsupported' || activation.hook.state === 'ambiguous' || activation.hook.writable === false}
+                  onClick={() => { setDialog({ kind: 'hook', mode: 'install' }) }}
+                >
+                  {tt('legacy.migrate')}
+                </button>
+              </>
             )}
           </div>
         )}
@@ -695,6 +755,17 @@ export function KubePanel({ controller, api }: KubePanelProps) {
           status={activation}
           busy={snapshot.busy}
           onActivate={submitActivate}
+          onStale={handleActivationStale}
+          onClose={() => { setDialog(undefined) }}
+        />
+      )}
+      {dialog?.kind === 'hook' && activation !== undefined && (
+        <HookDialog
+          mode={dialog.mode}
+          status={activation}
+          busy={snapshot.busy}
+          onInstall={(snapshot, legacy) => submitHook('install', snapshot, legacy)}
+          onUninstall={snapshot => submitHook('uninstall', snapshot, undefined)}
           onStale={handleActivationStale}
           onClose={() => { setDialog(undefined) }}
         />

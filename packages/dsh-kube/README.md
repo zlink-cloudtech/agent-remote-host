@@ -27,8 +27,8 @@ server and never triggers an exec credential plugin.
 | --- | --- |
 | Cluster registry | Name + 1–8 kubeconfig paths (files or directories). Stored in `$DSH_HOME/dsh-kube.json` (0600, atomic write). Only paths are stored — never credentials or kubeconfig content |
 | File status | The detail page lists every resolved kubeconfig file with a status column (readable / missing / unreadable / empty directory) and marks the write target; the cluster dot shows activation, not file health |
-| Terminal activation | One cluster at a time is **active**. `shell-profile` activation appends one managed `export KUBECONFIG=...` block to `shellProfilePath` (auto-detected zsh/bash/fish profile) after a backup and a snapshot check; `manual` activation records the intent without writing a file. Open a new terminal or `source` the profile to apply it |
-| Merged view | Paths are expanded, directories scanned for `*.yaml/*.yml/*.conf/*.kubeconfig`, deduplicated by real path, and joined into one `KUBECONFIG` for the child process only (your shell environment is never modified) |
+| Terminal activation | One cluster at a time is **active**. Activation writes the merged value to `$DSH_HOME/dsh-kube.active` (0600, one plain-text line) and sets the DSH Host process `KUBECONFIG` (`exportToHost`, on by default), so the next DSH agent shell call and new DSH terminals inherit it immediately; **no shell startup file is written**. An optional one-time terminal hook wires the same state file into zsh `.zshenv` / bash `.bashrc` / fish `config.fish`, so new shells outside DSH (including non-interactive `zsh -c`) pick it up too |
+| Merged view | Paths are expanded, directories scanned for `*.yaml/*.yml/*.conf/*.kubeconfig`, deduplicated by real path; the merged value is projected onto the DSH Host `KUBECONFIG`, the state file and the terminal hook, and the kubectl child process uses it too |
 | Current context | Reads `kubectl config view -o json` for the **active** cluster and shows its merged `current-context` plus the file a switch would write (the first file of the merge); inactive clusters are browse-only |
 | Context list | Every context with its cluster, user and default namespace, with the active one marked |
 | Apply | One confirmed action writes `current-context` of the active cluster. Before writing: snapshot check (refuse to overwrite a file changed outside), backup, then a **fidelity** edit that replaces only the `current-context` line — comments and unknown fields survive |
@@ -47,15 +47,28 @@ it back. That loses comments and silently drops top-level keys the schema does n
 against kubectl 1.33.9). This plugin therefore edits the file textually, validates the result with
 kubectl, and atomically replaces the file — the rest of the file stays byte-identical.
 
-## Why the shell profile
+## How activation takes effect
 
-DSH has no built-in terminal, so the only way to make a kubeconfig the one your terminal uses is
-to set `KUBECONFIG` in the shell startup file. Activation is that explicit side effect: one
-confirmed click appends a managed block at EOF (after a backup and an external-change check),
-overriding earlier `KUBECONFIG` lines until you deactivate. `manual` activation is the escape
-hatch for platforms without an auto-writable profile, for users who manage `KUBECONFIG`
-themselves, and for the future built-in terminal — the activation state is independent of the
-profile write.
+DSH's bash tool runs `bash -c`: neither interactive nor a login shell, so it reads no rc file; it
+inherits the DSH Host process's `process.env`. Activation therefore projects the merged
+`KUBECONFIG` onto three places:
+
+1. **DSH Host environment**: the plugin sets the Host's `KUBECONFIG` (`exportToHost`, on by
+default). The next bash tool call, new DSH terminals and new MCP processes inherit it; deactivate
+or turn the switch off to restore the original value (if someone else changed it meanwhile, it
+only warns and does not overwrite).
+2. **State file** `$DSH_HOME/dsh-kube.active`: one plain-text merged value, written atomically
+with 0600. The hook only reads it and never `source`s it.
+3. **One-time terminal hook** (optional, installed separately): a managed block in zsh
+`~/.zshenv` (or `$ZDOTDIR/.zshenv`), bash `~/.bashrc` or fish `config.fish` that reads the state
+file and exports `KUBECONFIG` when the value changed. Non-interactive zsh reads `.zshenv`, so
+`zsh -c` works; non-interactive bash only reads `$BASH_ENV`, point it at `.bashrc` yourself.
+Already-open interactive shells update at the next prompt.
+
+Activation and deactivation only touch the state file and the Host environment; they never write a
+shell profile. Only installing, updating or removing the hook (or migrating a legacy
+`export KUBECONFIG` block) writes a startup file. Legacy `shell-profile` records stay readable and
+the panel offers to migrate them.
 
 ## Security model
 
@@ -64,9 +77,11 @@ profile write.
   or the `dshKube` service.
 - No network access: `config view` and `config use-context` are local. Nothing here executes an
   exec credential plugin.
-- Activation edits the shell profile you point it at (`shellProfilePath`, auto-detected by default)
-  and only appends/removes one managed block. It requires an explicit confirmation, a 0600 backup,
-  and a stale-file check; the plugin never writes the profile on load, disable or uninstall.
+- Activation sets the DSH Host `KUBECONFIG` and writes the state file; agent shells can therefore
+  see kubeconfig paths and run kubectl directly. The plugin still adds no write tool and tool
+  output / the service face stay path-free. The terminal hook is written to a startup file only
+  when you explicitly click install (target `shellProfilePath` or auto-detected; 0600 backup and
+  stale-file check first); the plugin never writes a startup file on load, disable or uninstall.
 - Writing `current-context` changes what terminals using that kubeconfig talk to. That is why a
   switch always requires an explicit confirmation, a backup, a read-back check and an undo.
 - `/api/dsh-kube/*` admits requests accepted by the Host `connection` decision or by strict
@@ -78,20 +93,25 @@ profile write.
 ## Known limits
 
 - Requires a `kubectl` binary (configurable through the plugin's `kubectlPath` setting).
-- Only `current-context` (in the active kubeconfig) and the managed activation block (in the
-  profile) are ever written; contexts, clusters and users are read-only.
-- A cluster must be activated before its context can be switched. Activating another cluster in
-  the same profile replaces the block; moving to a different profile requires deactivating first.
-- One profile at a time; zsh, bash and fish are auto-detected. Windows/PowerShell and
-  self-managed `KUBECONFIG` setups use `manual` activation (the dialog shows the command).
-- Activation needs a new terminal or `source`; already-open terminals keep their old
-  `KUBECONFIG`. Context switches after activation affect those terminals immediately.
-- The block is appended at EOF. A later line or sourced file that sets `KUBECONFIG` can still
-  override it; the panel cannot see those. Keep the block last.
-- Multiple DSH homes sharing one profile overwrite each other's activation; the older instance
-  reports activation drift.
-- Deactivating before uninstalling is recommended: the plugin deliberately does not rewrite the
-  profile on unload, so an installed block remains until you remove it in the panel.
+- Only `current-context` (in the active kubeconfig) and dsh-kube's own projections (state file,
+  managed hook block) are ever written; contexts, clusters and users are read-only.
+- A cluster must be activated before its context can be switched; switching clusters replaces the
+  state file and Host env directly, no deactivation needed.
+- The Host environment only affects children spawned afterwards: an already-running persistent
+  bash tool session, already-open DSH terminals and already-started MCP processes do not refresh.
+- The terminal hook supports one target file at a time, auto-detected as zsh (`.zshenv`) / bash
+  (`.bashrc`) / fish (`config.fish`); override with `shellProfilePath`. Windows/PowerShell only
+  gets the Host env projection; the hook reports unsupported.
+- Non-interactive bash does not read `.bashrc`, only `$BASH_ENV`; set `BASH_ENV=~/.bashrc`
+  yourself.
+- The state file path inside the hook is fixed at install time; after `DSH_HOME` changes or a hook
+  version bump the status shows "needs an update" and reinstalling replaces the block.
+- A later `KUBECONFIG` assignment in the hook file still wins in interactive shells; the install
+  dialog warns about existing `KUBECONFIG` lines.
+- Multiple DSH homes sharing one hook file overwrite each other's hook block; state files are per
+  DSH_HOME.
+- Deactivate and remove the terminal hook before uninstalling: the plugin does not rewrite a
+  startup file on unload.
 - Snapshot guards compare modification time, size and SHA-256; a change made between the read and
   the write is refused with `E_STALE_FILE` instead of being overwritten.
 - `kubectl` must be able to parse the file; an unparsable kubeconfig is reported verbatim and the

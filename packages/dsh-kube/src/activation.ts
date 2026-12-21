@@ -1,26 +1,25 @@
 /**
- * KubeActivation: the single terminal activation, its shell-profile side
- * effect, and the verification/drift logic the panel, the engine and the
- * routes share.
+ * KubeActivation: the single terminal activation, its projections and the
+ * verification logic the panel, the engine and the routes share.
  *
- * The store records which cluster is active; this class projects that record
- * onto the configured shell profile (one managed KUBECONFIG block) and verifies
- * the projection on every read. A manual activation records the intent without
- * touching any file, so a platform without a writable profile (or a user who
- * manages KUBECONFIG elsewhere) can still use the panel. apply/restore are
- * gated on an effective activation.
+ * The store records which cluster is active and which files it exports. The
+ * record is projected onto (1) the Host process.env KUBECONFIG so the next
+ * child process an agent spawns inherits it, (2) the plain-text state file
+ * $DSH_HOME/dsh-kube.active, and (3) an optional one-time shell hook in
+ * ~/.zshenv (or bashrc / fish config) that reads the state file. Activating
+ * and deactivating never rewrite a shell profile; only installing, updating
+ * or removing the hook does, and only on an explicit user click.
  *
  * @module @zlink-cloudtech/dsh-kube/activation
  */
 
 import { delimiter } from 'node:path'
 import type {
-  KubeActivationEffector,
   KubeActivationDrift,
   KubeActivationStatus,
   KubeFileSnapshot,
-  KubeProfileInfo,
-  KubeShellKind,
+  KubeHookStatus,
+  KubeLegacyBlock,
 } from './protocol.ts'
 import { mergeKubeconfigPaths } from './kubeconfig.ts'
 import type { KubeClusterRecord, ClusterStore, KubeActivationRecord } from './store.ts'
@@ -31,42 +30,37 @@ import {
   profileSnapshotMatches,
   readProfileFile,
   removeBlock,
-  renderBlock,
-  renderExportLine,
+  removeHook,
+  renderHook,
+  resolveHookTarget,
   resolveProfile,
   scanBlocks,
-  shellProfileSupported,
-  spliceBlock,
+  scanHooks,
+  spliceHook,
   writeProfileAtomic,
-  type BlockScan,
+  type HookTargetInfo,
   type ProfileFile,
   type ResolveProfileOptions,
 } from './profile.ts'
+import { HostEnv } from './host-env.ts'
+import { clearState, readState, writeState } from './state-file.ts'
 
 /** Construction options for a KubeActivation. */
 export interface KubeActivationOptions {
-  /** Home directory used for ~ expansion and profile detection. */
+  /** Home directory used for ~ expansion and hook detection. */
   home: string
-  /** Environment used for SHELL / ZDOTDIR / XDG_CONFIG_HOME. */
+  /** Environment used for SHELL / ZDOTDIR / XDG_CONFIG_HOME and as the Host env target. */
   env: NodeJS.ProcessEnv
-  /** Platform used for PowerShell support and path delimiter. */
+  /** Platform used for shell detection. */
   platform: NodeJS.Platform
   /** Directory that receives pre-write profile backups. */
   profileBackups: string
-  /** Shell profile setting; empty means auto-detect. */
+  /** Shell profile setting; empty auto-detects. It overrides the hook target. */
   shellProfilePath?: string
-}
-
-/** Returned by the internal status builder. */
-interface ActivationRead {
-  /** Resolved configured/detected profile. */
-  profile?: KubeProfileInfo
-  /** The profile file when it could be read. */
-  file?: ProfileFile
-  /** Why the file could not be read. */
-  profileError?: KubeError
-  /** The managed blocks found in the profile. */
-  scan?: BlockScan
+  /** Absolute path of the plain-text active KUBECONFIG state file. */
+  stateFile: string
+  /** Whether the activation is projected onto the Host process.env (default true). */
+  exportToHost?: boolean
 }
 
 /** Compare two path lists. */
@@ -75,30 +69,30 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
   return a.every((value, index) => value === b[index])
 }
 
-/** Trim a string array without changing order. */
-function cleanStrings(values: readonly string[]): string[] {
-  return values.map(value => value.trim()).filter(value => value !== '')
-}
-
 /** The single activation engine. */
 export class KubeActivation {
   private readonly store: ClusterStore
   private readonly options: KubeActivationOptions
   private shellProfilePath: string
+  private exportToHost: boolean
+  private readonly hostEnv: HostEnv
   private chain: Promise<unknown> = Promise.resolve()
 
   constructor(store: ClusterStore, options: KubeActivationOptions) {
     this.store = store
     this.options = options
     this.shellProfilePath = options.shellProfilePath ?? ''
+    this.exportToHost = options.exportToHost ?? true
+    this.hostEnv = new HostEnv(options.env)
   }
 
-  /** Apply a volatile shellProfilePath change without remounting. */
-  setOptions(options: { shellProfilePath?: string }): void {
+  /** Apply a volatile config change without remounting. */
+  setOptions(options: { shellProfilePath?: string; exportToHost?: boolean }): void {
     if (options.shellProfilePath !== undefined) this.shellProfilePath = options.shellProfilePath
+    if (options.exportToHost !== undefined) this.exportToHost = options.exportToHost
   }
 
-  /** Serialize activation/deactivation profile edits. */
+  /** Serialize activation/deactivation and hook edits. */
   private async withLock<T>(run: () => Promise<T>): Promise<T> {
     const previous = this.chain
     let release: () => void = () => {}
@@ -121,42 +115,90 @@ export class KubeActivation {
     }
   }
 
-  /** Resolve and read the configured profile, reporting instead of throwing. */
-  private async readProfile(): Promise<ActivationRead> {
-    const profile = await resolveProfile(this.profileOptions())
-    if (profile === undefined || !profile.exists || !profile.readable) return { profile, ...(profile === undefined || !profile.exists ? {} : { profileError: new KubeError('E_PROFILE_UNREADABLE', 'the shell profile cannot be read') }) }
-    try {
-      const file = await readProfileFile(profile.target)
-      const withSnapshot: KubeProfileInfo = { ...profile, snapshot: file.snapshot }
-      const scan = scanBlocks(file.text)
-      return { profile: withSnapshot, file, scan }
-    } catch (error) {
-      return {
-        profile,
-        ...(error instanceof KubeError ? { profileError: error } : { profileError: new KubeError('E_PROFILE_UNREADABLE', 'the shell profile cannot be read') }),
-      }
-    }
-  }
-
   /** Resolve a cluster's merged file list without failing on missing paths. */
   private async resolveFiles(cluster: KubeClusterRecord): Promise<{ files: string[]; warnings: KubeActivationStatus['warnings'] }> {
     const merge = await mergeKubeconfigPaths(cluster.kubeconfigPaths, this.options.home)
     return { files: merge.files, warnings: merge.warnings }
   }
 
-  /** Which shell the preview/export line should use. */
-  private previewShell(profile: KubeProfileInfo | undefined): KubeShellKind {
-    if (profile !== undefined) return profile.shell
-    return this.options.platform === 'win32' ? 'powershell' : 'posix'
+  /** The hook block's current state against the expected rendering. */
+  private async hookStatus(): Promise<KubeHookStatus> {
+    let target: HookTargetInfo | undefined
+    try {
+      target = await resolveHookTarget(this.profileOptions())
+    } catch {
+      target = undefined
+    }
+    if (target === undefined) return { state: 'unsupported' }
+    let preview: string | undefined
+    try {
+      preview = renderHook({ shell: target.shell, statePath: this.options.stateFile, eol: '\n' })
+    } catch {
+      preview = undefined
+    }
+    const base = {
+      path: target.path,
+      target: target.target,
+      shell: target.shell,
+      source: target.source,
+      exists: target.exists,
+      writable: target.writable,
+      ...(preview !== undefined ? { preview } : {}),
+    }
+    if (!target.exists) return { ...base, state: 'missing' }
+    if (!target.readable) return { ...base, state: 'ambiguous', error: 'the hook file cannot be read' }
+    let file: ProfileFile
+    try {
+      file = await readProfileFile(target.target)
+    } catch (error) {
+      return { ...base, state: 'ambiguous', error: error instanceof Error ? error.message : 'the hook file cannot be read' }
+    }
+    const scan = scanHooks(file.text)
+    const legacyBlocks = scanBlocks(file.text).blocks
+    const line = findExistingKubeconfigLine(file.text, [...legacyBlocks, ...scan.hooks])
+    const extra = {
+      snapshot: file.snapshot,
+      ...(line !== undefined ? { existingKubeconfigLine: line } : {}),
+    }
+    if (scan.malformed || scan.hooks.length > 1) {
+      return { ...base, state: 'ambiguous', ...extra, error: 'the dsh-kube hook block is malformed or duplicated' }
+    }
+    if (scan.hooks.length === 0) return { ...base, state: 'missing', ...extra }
+    const expected = renderHook({ shell: target.shell, statePath: this.options.stateFile, eol: detectEol(file.text) })
+    return { ...base, state: scan.hooks[0]!.text === expected ? 'installed' : 'outdated', ...extra }
+  }
+
+  /** A legacy export block still present in a profile, when any. */
+  private async readLegacy(record: KubeActivationRecord | undefined): Promise<KubeLegacyBlock | undefined> {
+    const candidates: string[] = []
+    if (record?.effector === 'shell-profile' && record.profilePath !== undefined) {
+      candidates.push(record.profilePath)
+    } else {
+      const profile = await resolveProfile(this.profileOptions())
+      if (profile !== undefined && profile.exists) candidates.push(profile.target)
+    }
+    for (const path of candidates) {
+      try {
+        const file = await readProfileFile(path)
+        const scan = scanBlocks(file.text)
+        if (scan.malformed || scan.blocks.length > 0) {
+          const block = scan.blocks[0]
+          return {
+            path: file.snapshot.path,
+            snapshot: file.snapshot,
+            ...(block?.clusterId !== undefined ? { clusterId: block.clusterId } : {}),
+          }
+        }
+      } catch {
+        // Missing or unreadable: there is no legacy block to migrate.
+      }
+    }
+    return undefined
   }
 
   /** Build the activation status, optionally previewing one cluster's files. */
   async status(clusterId?: string): Promise<KubeActivationStatus> {
     const record = this.store.activation()
-    const read = await this.readProfile()
-    const profile = read.profile
-    const supported = shellProfileSupported(profile, this.options.platform)
-
     const previewId = clusterId ?? record?.clusterId
     let previewFiles: string[] | undefined
     let warnings: KubeActivationStatus['warnings']
@@ -180,61 +222,25 @@ export class KubeActivation {
       const cluster = this.store.find(record.clusterId)
       if (cluster === undefined) {
         drift = 'cluster-missing'
-      } else if (record.effector === 'manual') {
-        if (read.profileError !== undefined) {
-          drift = 'profile-unreadable'
-        } else if (read.scan !== undefined && (read.scan.malformed || read.scan.blocks.length > 0)) {
-          drift = 'orphan-block'
-        } else {
-          effective = true
-        }
-      } else if (profile === undefined) {
-        drift = 'profile-changed'
-      } else if (!profile.exists) {
-        drift = 'profile-missing'
-      } else if (record.profilePath !== profile.target && record.profilePath !== profile.path) {
-        drift = 'profile-changed'
-      } else if (read.file === undefined || read.scan === undefined) {
-        drift = 'profile-unreadable'
-      } else if (read.scan.malformed) {
-        drift = 'modified-block'
-      } else if (read.scan.blocks.length > 1) {
-        drift = 'multiple-blocks'
-      } else if (read.scan.blocks.length === 0) {
-        drift = 'missing-block'
       } else {
-        const block = read.scan.blocks[0]!
-        const expected = renderBlock({
-          files: record.files,
-          clusterId: record.clusterId,
-          shell: record.shell ?? this.previewShell(profile),
-          eol: detectEol(read.file.text),
-        })
-        if (block.clusterId !== record.clusterId || block.text !== expected) {
-          drift = 'modified-block'
-        } else {
-          const resolved = await this.resolveFiles(cluster)
-          if (!sameStrings(resolved.files, record.files)) drift = 'files-changed'
-          else effective = true
+        let files = previewId === record.clusterId ? previewFiles : undefined
+        if (files === undefined) {
+          try {
+            files = (await this.resolveFiles(cluster)).files
+          } catch {
+            files = undefined
+          }
+        }
+        if (files !== undefined) {
+          if (sameStrings(files, record.files)) effective = true
+          else drift = 'files-changed'
         }
       }
-    } else if (read.scan !== undefined && (read.scan.malformed || read.scan.blocks.length > 0)) {
-      drift = 'orphan-block'
     }
 
-    const shell = this.previewShell(profile)
+    const hook = await this.hookStatus()
+    const legacy = await this.readLegacy(record)
     const exportValue = previewFiles !== undefined && previewFiles.length > 0 ? previewFiles.join(delimiter) : undefined
-    let exportLine: string | undefined
-    if (previewFiles !== undefined && previewFiles.length > 0) {
-      try {
-        exportLine = renderExportLine(previewFiles, shell)
-      } catch {
-        // A path that cannot be represented is reported through the preview
-        // error, not by failing the whole status read.
-        exportLine = undefined
-      }
-    }
-
     return {
       active: record !== undefined,
       effective,
@@ -243,20 +249,17 @@ export class KubeActivation {
         ? { clusterName: this.store.find(record.clusterId)!.name }
         : {}),
       ...(record !== undefined ? { effector: record.effector } : {}),
-      supported,
-      ...(profile !== undefined ? { profile } : {}),
       ...(previewFiles !== undefined ? { files: previewFiles } : {}),
       ...(exportValue !== undefined ? { exportValue } : {}),
-      ...(exportLine !== undefined ? { exportLine } : {}),
       ...(drift !== undefined ? { drift } : {}),
-      ...(read.file !== undefined && read.scan !== undefined
-        ? (() => {
-            const line = findExistingKubeconfigLine(read.file!.text, read.scan!.blocks)
-            return line !== undefined ? { existingKubeconfigLine: line } : {}
-          })()
-        : {}),
       ...(warnings !== undefined && warnings.length > 0 ? { warnings } : {}),
       ...(previewError !== undefined ? { previewError: previewError.message } : {}),
+      hostEnv: {
+        enabled: this.exportToHost,
+        applied: record !== undefined && this.options.env.KUBECONFIG === record.files.join(delimiter),
+      },
+      hook,
+      ...(legacy !== undefined ? { legacy } : {}),
     } as KubeActivationStatus
   }
 
@@ -277,9 +280,11 @@ export class KubeActivation {
     return status.active && status.effective && status.clusterId === id
   }
 
-  /** Activate one cluster, writing the managed block or recording a manual activation. */
-  async activate(id: string, options: { effector?: KubeActivationEffector; snapshot?: KubeFileSnapshot } = {}): Promise<KubeActivationStatus> {
-    const effector = options.effector ?? 'shell-profile'
+  /**
+   * Activate one cluster: write the state file, record the activation, then
+   * project the value onto the Host environment.
+   */
+  async activate(id: string, _options: { effector?: unknown; snapshot?: KubeFileSnapshot } = {}): Promise<KubeActivationStatus> {
     return await this.withLock(async () => {
       const cluster = this.store.find(id)
       if (cluster === undefined) throw new KubeError('E_CLUSTER_REMOVED', 'cluster ' + id + ' is not registered')
@@ -287,155 +292,195 @@ export class KubeActivation {
       if (resolved.files.length === 0) {
         throw new KubeError('E_NO_KUBECONFIG', 'no kubeconfig file could be resolved for this cluster')
       }
-      const current = this.store.activation()
-      if (effector === 'manual') return await this.activateManual(cluster, resolved.files, current)
-      return await this.activateShellProfile(cluster, resolved.files, current, options.snapshot)
+      const previousState = readState(this.options.stateFile)
+      try {
+        writeState(this.options.stateFile, resolved.files)
+      } catch (error) {
+        throw new KubeError('E_ACTIVATION_FAILED', 'the active KUBECONFIG state file could not be written: ' + (error instanceof Error ? error.message : String(error)))
+      }
+      const record: KubeActivationRecord = {
+        clusterId: cluster.id,
+        effector: 'manual',
+        files: [...resolved.files],
+        activatedAt: Date.now(),
+      }
+      try {
+        this.store.setActivation(record)
+      } catch (error) {
+        try {
+          if (previousState === undefined) clearState(this.options.stateFile)
+          else writeState(this.options.stateFile, previousState.split(delimiter))
+        } catch {
+          // The activation record was not changed; the state file stays the best effort.
+        }
+        throw new KubeError('E_ACTIVATION_FAILED', 'the activation could not be saved: ' + (error instanceof Error ? error.message : String(error)))
+      }
+      if (this.exportToHost) this.hostEnv.apply(resolved.files.join(delimiter))
+      else this.hostEnv.restore()
+      return await this.status(id)
     })
   }
 
-  /** Record a manual activation; never touches the profile. */
-  private async activateManual(cluster: KubeClusterRecord, files: string[], current: KubeActivationRecord | undefined): Promise<KubeActivationStatus> {
-    if (current?.effector === 'shell-profile') {
-      throw new KubeError('E_ACTIVE_PROFILE_CHANGED', 'another cluster is active in the terminal profile; deactivate it first')
+  /** Remove a legacy export block from its recorded profile (migration / deactivate). */
+  private async removeLegacyBlock(snapshot: KubeFileSnapshot): Promise<void> {
+    let file: ProfileFile
+    try {
+      file = await readProfileFile(snapshot.path)
+    } catch (error) {
+      if (error instanceof KubeError && error.code === 'E_PROFILE_NOT_FOUND') return
+      throw error
     }
-    const read = await this.readProfile()
-    if (read.profileError !== undefined) throw read.profileError
-    if (read.profile !== undefined && read.profile.exists) {
-      if (read.scan !== undefined && (read.scan.malformed || read.scan.blocks.length > 0)) {
-        throw new KubeError('E_ACTIVATION_DRIFT', 'the shell profile already holds a dsh-kube block; clean it up or deactivate first')
-      }
-    }
-    const record: KubeActivationRecord = {
-      clusterId: cluster.id,
-      effector: 'manual',
-      files: [...files],
-      activatedAt: Date.now(),
-    }
-    this.store.setActivation(record)
-    return await this.status(cluster.id)
-  }
-
-  /** Write/replace the managed block for a shell-profile activation. */
-  private async activateShellProfile(
-    cluster: KubeClusterRecord,
-    files: string[],
-    current: KubeActivationRecord | undefined,
-    snapshot: KubeFileSnapshot | undefined,
-  ): Promise<KubeActivationStatus> {
-    const profile = await resolveProfile(this.profileOptions())
-    if (profile === undefined || !shellProfileSupported(profile, this.options.platform)) {
-      throw new KubeError('E_PROFILE_UNSUPPORTED', 'no writable shell profile is available; set shellProfilePath or use manual activation')
-    }
-    if (!profile.exists) throw new KubeError('E_PROFILE_NOT_FOUND', 'the shell profile does not exist; create it or set shellProfilePath')
-    if (!profile.readable) throw new KubeError('E_PROFILE_UNREADABLE', 'the shell profile cannot be read; check its permissions')
-    if (!profile.writable) throw new KubeError('E_PROFILE_WRITE_FAILED', 'the shell profile is read-only; check its permissions')
-    if (current?.effector === 'shell-profile' && current.profilePath !== profile.target && current.profilePath !== profile.path) {
-      throw new KubeError('E_ACTIVE_PROFILE_CHANGED', 'the current activation lives in another shell profile; deactivate it first')
-    }
-    const file = await readProfileFile(profile.target)
     if (!profileSnapshotMatches(snapshot, file.snapshot)) {
       throw new KubeError('E_STALE_FILE', 'the shell profile changed since it was read; refresh and retry')
     }
-    const eol = detectEol(file.text)
-    const block = renderBlock({ files, clusterId: cluster.id, shell: profile.shell, eol })
-    const next = spliceBlock(file.text, block, eol)
-    const record: KubeActivationRecord = {
-      clusterId: cluster.id,
-      effector: 'shell-profile',
-      files: [...files],
-      profilePath: profile.target,
-      shell: profile.shell,
-      activatedAt: Date.now(),
-    }
-    if (next === file.text) {
-      const currentMatches = current !== undefined &&
-        current.clusterId === cluster.id &&
-        current.effector === 'shell-profile' &&
-        current.profilePath === profile.target &&
-        sameStrings(current.files, files)
-      if (!currentMatches) this.store.setActivation(record)
-      return await this.status(cluster.id)
-    }
-    await writeProfileAtomic({ target: profile.target, text: next, mode: file.mode, backupDir: this.options.profileBackups })
-    try {
-      this.store.setActivation(record)
-    } catch (error) {
-      try {
-        await writeProfileAtomic({ target: profile.target, text: file.text, mode: file.mode, backupDir: this.options.profileBackups })
-      } catch {
-        // The profile backup still holds the original content.
-      }
-      throw new KubeError('E_ACTIVATION_FAILED', 'the shell profile was written but the activation could not be saved; the change was rolled back')
-    }
-    return await this.status(cluster.id)
+    const scan = scanBlocks(file.text)
+    if (scan.malformed) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains a malformed dsh-kube block; fix it by hand first')
+    if (scan.blocks.length > 1) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains more than one dsh-kube block; fix it by hand first')
+    if (scan.blocks.length === 0) return
+    const next = removeBlock(file.text)
+    await writeProfileAtomic({ target: snapshot.path, text: next, mode: file.mode, backupDir: this.options.profileBackups })
   }
 
-  /** Remove the activation; a manual record or a missing profile is a plain clear. */
+  /**
+   * Remove the activation. A legacy shell-profile record still removes its
+   * export block; everything else is a plain clear of record, state and env.
+   */
   async deactivate(snapshot?: KubeFileSnapshot): Promise<KubeActivationStatus> {
     return await this.withLock(async () => {
       const current = this.store.activation()
       if (current === undefined) {
-        const read = await this.readProfile()
-        if (read.file !== undefined && read.scan !== undefined) {
-          if (read.scan.malformed) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains a malformed dsh-kube block; fix it by hand first')
-          if (read.scan.blocks.length > 1) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains more than one dsh-kube block; fix it by hand first')
-          if (read.scan.blocks.length === 1) {
-            if (!profileSnapshotMatches(snapshot, read.file.snapshot)) {
+        // Orphan legacy block cleanup, as before: only when a snapshot is given.
+        if (snapshot !== undefined) await this.removeLegacyBlock(snapshot)
+        clearState(this.options.stateFile)
+        this.hostEnv.restore()
+        return await this.status()
+      }
+      if (current.effector === 'shell-profile') {
+        const profilePath = current.profilePath
+        if (profilePath !== undefined) {
+          let file: ProfileFile | undefined
+          try {
+            file = await readProfileFile(profilePath)
+          } catch (error) {
+            if (!(error instanceof KubeError && error.code === 'E_PROFILE_NOT_FOUND')) throw error
+          }
+          if (file !== undefined) {
+            if (!profileSnapshotMatches(snapshot, file.snapshot)) {
               throw new KubeError('E_STALE_FILE', 'the shell profile changed since it was read; refresh and retry')
             }
-            const next = removeBlock(read.file.text)
-            if (next !== read.file.text) {
-              await writeProfileAtomic({ target: read.profile!.target, text: next, mode: read.file.mode, backupDir: this.options.profileBackups })
+            const scan = scanBlocks(file.text)
+            if (scan.malformed) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains a malformed dsh-kube block; fix it by hand first')
+            if (scan.blocks.length > 1) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains more than one dsh-kube block; fix it by hand first')
+            if (scan.blocks.length === 1) {
+              const next = removeBlock(file.text)
+              try {
+                await writeProfileAtomic({ target: profilePath, text: next, mode: file.mode, backupDir: this.options.profileBackups })
+              } catch (error) {
+                if (error instanceof KubeError && error.code === 'E_PROFILE_WRITE_FAILED') {
+                  try {
+                    await writeProfileAtomic({ target: profilePath, text: file.text, mode: file.mode, backupDir: this.options.profileBackups })
+                  } catch {
+                    // The backup keeps the content recoverable.
+                  }
+                  throw new KubeError('E_ACTIVATION_FAILED', 'the terminal block could not be removed cleanly; the profile was restored')
+                }
+                throw error
+              }
             }
           }
         }
-        return await this.status()
       }
-      if (current.effector === 'manual') {
-        this.store.clearActivation()
-        return await this.status()
+      this.store.clearActivation()
+      clearState(this.options.stateFile)
+      this.hostEnv.restore()
+      return await this.status()
+    })
+  }
+
+  /**
+   * Install (or update) the one-time shell hook and, when a legacy snapshot is
+   * given, remove the old export block afterwards.
+   */
+  async installHook(snapshot?: KubeFileSnapshot, legacySnapshot?: KubeFileSnapshot): Promise<KubeActivationStatus> {
+    return await this.withLock(async () => {
+      const target = await resolveHookTarget(this.profileOptions())
+      if (target === undefined) {
+        throw new KubeError('E_PROFILE_UNSUPPORTED', 'no supported shell hook target is available; set shellProfilePath or rely on exportToHost')
       }
-      const profilePath = current.profilePath
-      if (profilePath === undefined) {
-        this.store.clearActivation()
-        return await this.status()
-      }
-      let file: ProfileFile
-      try {
-        file = await readProfileFile(profilePath)
-      } catch (error) {
-        if (error instanceof KubeError && error.code === 'E_PROFILE_NOT_FOUND') {
-          this.store.clearActivation()
-          return await this.status()
+      if (target.exists) {
+        if (!target.readable) throw new KubeError('E_PROFILE_UNREADABLE', 'the shell hook file cannot be read; check its permissions')
+        if (!target.writable) throw new KubeError('E_PROFILE_WRITE_FAILED', 'the shell hook file is read-only; check its permissions')
+        const file = await readProfileFile(target.target)
+        if (!profileSnapshotMatches(snapshot, file.snapshot)) {
+          throw new KubeError('E_STALE_FILE', 'the shell hook file changed since it was read; refresh and retry')
         }
-        throw error
+        const eol = detectEol(file.text)
+        const block = renderHook({ shell: target.shell, statePath: this.options.stateFile, eol })
+        const next = spliceHook(file.text, block, eol)
+        if (next !== file.text) {
+          await writeProfileAtomic({ target: target.target, text: next, mode: file.mode, backupDir: this.options.profileBackups })
+        }
+      } else {
+        if (snapshot !== undefined) {
+          throw new KubeError('E_STALE_FILE', 'the shell hook file disappeared since it was read; refresh and retry')
+        }
+        if (!target.writable) throw new KubeError('E_PROFILE_WRITE_FAILED', 'the shell hook file cannot be created; check the directory permissions')
+        const block = renderHook({ shell: target.shell, statePath: this.options.stateFile, eol: '\n' })
+        await writeProfileAtomic({ target: target.target, text: block, mode: 0o644, backupDir: this.options.profileBackups, createIfMissing: true })
       }
+      if (legacySnapshot !== undefined) await this.removeLegacyBlock(legacySnapshot)
+      return await this.status()
+    })
+  }
+
+  /** Remove the one-time shell hook block from its target file. */
+  async uninstallHook(snapshot?: KubeFileSnapshot): Promise<KubeActivationStatus> {
+    return await this.withLock(async () => {
+      const target = await resolveHookTarget(this.profileOptions())
+      if (target === undefined) throw new KubeError('E_PROFILE_UNSUPPORTED', 'no supported shell hook target is available')
+      if (!target.exists) return await this.status()
+      const file = await readProfileFile(target.target)
       if (!profileSnapshotMatches(snapshot, file.snapshot)) {
-        throw new KubeError('E_STALE_FILE', 'the shell profile changed since it was read; refresh and retry')
+        throw new KubeError('E_STALE_FILE', 'the shell hook file changed since it was read; refresh and retry')
       }
-      const scan = scanBlocks(file.text)
-      if (scan.malformed) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains a malformed dsh-kube block; fix it by hand first')
-      if (scan.blocks.length > 1) throw new KubeError('E_PROFILE_AMBIGUOUS', 'the shell profile contains more than one dsh-kube block; fix it by hand first')
-      if (scan.blocks.length === 0) {
-        this.store.clearActivation()
-        return await this.status()
-      }
-      const next = removeBlock(file.text)
-      try {
-        await writeProfileAtomic({ target: profilePath, text: next, mode: file.mode, backupDir: this.options.profileBackups })
-        this.store.clearActivation()
-      } catch (error) {
-        if (error instanceof KubeError && error.code === 'E_PROFILE_WRITE_FAILED') {
-          try {
-            await writeProfileAtomic({ target: profilePath, text: file.text, mode: file.mode, backupDir: this.options.profileBackups })
-          } catch {
-            // The backup keeps the content recoverable.
-          }
-          throw new KubeError('E_ACTIVATION_FAILED', 'the terminal block could not be removed cleanly; the profile was restored')
-        }
-        throw error
+      const next = removeHook(file.text)
+      if (next !== file.text) {
+        await writeProfileAtomic({ target: target.target, text: next, mode: file.mode, backupDir: this.options.profileBackups })
       }
       return await this.status()
     })
+  }
+
+  /**
+   * Re-derive the projections from the activation record: rewrite the state
+   * file, then apply or restore the Host environment. Called at startup and
+   * after a volatile config change.
+   */
+  async syncProjection(): Promise<void> {
+    return await this.withLock(async () => {
+      const record = this.store.activation()
+      if (record === undefined) {
+        clearState(this.options.stateFile)
+        this.hostEnv.restore()
+        return
+      }
+      try {
+        writeState(this.options.stateFile, record.files)
+      } catch (error) {
+        throw new KubeError('E_ACTIVATION_FAILED', 'the active KUBECONFIG state file could not be written: ' + (error instanceof Error ? error.message : String(error)))
+      }
+      if (this.exportToHost) this.hostEnv.apply(record.files.join(delimiter))
+      else this.hostEnv.restore()
+    })
+  }
+
+  /** Restore the Host environment without touching the record (plugin disabled). */
+  restoreHostEnv(): void {
+    this.hostEnv.restore()
+  }
+
+  /** Restore the Host environment on plugin unload. */
+  dispose(): void {
+    this.hostEnv.restore()
   }
 }

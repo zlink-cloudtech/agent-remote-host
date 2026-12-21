@@ -11,15 +11,22 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   assertExportableFiles,
   findExistingKubeconfigLine,
+  HOOK_END,
+  HOOK_START,
   inferShell,
   MAX_PROFILE_BYTES,
   readProfileFile,
   removeBlock,
+  removeHook,
   renderBlock,
   renderExportLine,
+  renderHook,
   resolveProfile,
+  resolveHookTarget,
   scanBlocks,
+  scanHooks,
   spliceBlock,
+  spliceHook,
   writeProfileAtomic,
 } from '../src/profile.ts'
 import { KubeError } from '../src/store.ts'
@@ -204,5 +211,90 @@ describe('profile file', () => {
     expect(backups).toHaveLength(1)
     expect(readFileSync(join(backupDir, backups[0]!), 'utf8')).toBe('old\n')
     expect(statSync(join(backupDir, backups[0]!)).mode & 0o777).toBe(0o600)
+  })
+
+  it('creates a missing hook target without a backup', async () => {
+    const dir = tempDir()
+    const path = join(dir, '.zshenv')
+    await writeProfileAtomic({ target: path, text: 'hook\n', mode: 0o644, backupDir: join(dir, 'backups'), createIfMissing: true })
+    expect(readFileSync(path, 'utf8')).toBe('hook\n')
+    expect(statSync(path).mode & 0o777).toBe(0o644)
+    expect(readdirSync(dir)).toEqual(['.zshenv'])
+  })
+})
+
+describe('shell hook block', () => {
+  it('renders a zsh hook that reads the state file and registers precmd', () => {
+    const block = renderHook({ shell: 'zsh', statePath: "/tmp/it's/state", eol: '\n' })
+    expect(block.startsWith(HOOK_START + '\n')).toBe(true)
+    expect(block.endsWith(HOOK_END + '\n')).toBe(true)
+    expect(block).toContain("'/tmp/it'\\''s/state'")
+    expect(block).toContain('precmd')
+    expect(block).toContain('export KUBECONFIG="$__v"')
+  })
+
+  it('renders bash and fish variants', () => {
+    expect(renderHook({ shell: 'bash', statePath: '/s', eol: '\n' })).toContain('PROMPT_COMMAND')
+    const fish = renderHook({ shell: 'fish', statePath: '/s', eol: '\n' })
+    expect(fish).toContain('--on-event fish_prompt')
+    expect(fish).toContain('set -gx KUBECONFIG')
+  })
+
+  it('appends, replaces and removes one hook block without touching the rest', () => {
+    const original = '# profile\nexport FOO=1\n'
+    const block = renderHook({ shell: 'zsh', statePath: '/s', eol: '\n' })
+    const next = spliceHook(original, block, '\n')
+    expect(next.startsWith(original)).toBe(true)
+    expect(scanHooks(next).hooks).toHaveLength(1)
+    expect(scanHooks(next).malformed).toBe(false)
+    expect(removeHook(next)).toBe(original)
+    const replaced = spliceHook(next, block.replace('__dsh_kube_sync', '__x'), '\n')
+    expect(scanHooks(replaced).hooks).toHaveLength(1)
+    expect(removeHook(replaced)).toBe(original)
+  })
+
+  it('keeps CRLF and refuses multiple or malformed hook blocks', () => {
+    const block = renderHook({ shell: 'bash', statePath: '/s', eol: '\r\n' })
+    const next = spliceHook('export FOO=1\r\n', block, '\r\n')
+    expect(next).toContain('\r\n' + HOOK_START + '\r\n')
+    expect(removeHook(next)).toBe('export FOO=1\r\n')
+    const one = spliceHook('', block, '\r\n')
+    expect(() => spliceHook(one + one, block, '\r\n')).toThrow(KubeError)
+    expect(scanHooks(HOOK_START + '\n').malformed).toBe(true)
+  })
+
+  it('keeps the legacy block and the hook block apart', () => {
+    const legacy = renderBlock({ files: ['/a'], clusterId: 'k-1', shell: 'zsh', eol: '\n' })
+    const hook = renderHook({ shell: 'zsh', statePath: '/s', eol: '\n' })
+    const text = legacy + hook
+    expect(scanBlocks(text).blocks).toHaveLength(1)
+    expect(scanHooks(text).hooks).toHaveLength(1)
+  })
+})
+
+describe('hook target resolution', () => {
+  it('picks .zshenv, .bashrc and config.fish for the detected shell', async () => {
+    const dir = tempDir()
+    expect((await resolveHookTarget({ home: dir, env: { SHELL: '/bin/zsh' }, platform: 'darwin' }))?.path).toBe(join(dir, '.zshenv'))
+    expect((await resolveHookTarget({ home: dir, env: { SHELL: '/bin/bash' }, platform: 'darwin' }))?.path).toBe(join(dir, '.bashrc'))
+    expect((await resolveHookTarget({ home: dir, env: { SHELL: '/usr/bin/fish' }, platform: 'darwin' }))?.path).toBe(join(dir, '.config', 'fish', 'config.fish'))
+    const zdot = join(dir, 'zdot')
+    mkdirSync(zdot)
+    expect((await resolveHookTarget({ home: dir, env: { SHELL: '/bin/zsh', ZDOTDIR: zdot }, platform: 'darwin' }))?.path).toBe(join(zdot, '.zshenv'))
+  })
+
+  it('uses a configured override and reports a missing file as creatable when the parent is writable', async () => {
+    const dir = tempDir()
+    const target = join(dir, 'my-zsh-env')
+    const info = await resolveHookTarget({ configuredPath: target, home: dir, env: { SHELL: '/bin/zsh' }, platform: 'darwin' })
+    expect(info?.path).toBe(target)
+    expect(info?.shell).toBe('zsh')
+    expect(info?.exists).toBe(false)
+    expect(info?.writable).toBe(true)
+  })
+
+  it('is unsupported on win32', async () => {
+    const dir = tempDir()
+    expect(await resolveHookTarget({ home: dir, env: { SHELL: '/bin/zsh' }, platform: 'win32' })).toBeUndefined()
   })
 })
