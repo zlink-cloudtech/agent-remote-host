@@ -18,11 +18,11 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
-import { KubeEngine } from './engine.ts'
-import { DEFAULT_COMMAND_TIMEOUT_MS } from './kubectl.ts'
+import { ClusterStore, DEFAULT_COMMAND_TIMEOUT_MS, KubeEngine } from '@zlink-cloudtech/kube-core'
+import { DSH_KUBE_FILE_NAMES, dshKubeDataPaths } from './data-paths.ts'
+import { dshHome } from './dsh-home.ts'
 import { makeRoutes } from './routes.ts'
 import { DSH_KUBE_API_VERSION, DSH_KUBE_SERVICE, type DshKubeCluster, type DshKubeService } from './service.ts'
-import { ClusterStore } from './store.ts'
 import { kubeListContextsTool } from './tools.ts'
 import { captureConnection } from './connection-trust.ts'
 import { mountOnce } from './mount-once.ts'
@@ -191,8 +191,10 @@ export function createKubeService(engine: KubeEngine): DshKubeService {
 export const apply = mountOnce('@zlink-cloudtech/dsh-kube', applyImpl)
 
 function applyImpl(ctx: Context, config?: ResolvedConfig): void {
-  const store = new ClusterStore()
+  const store = new ClusterStore(dshKubeDataPaths().store)
   const engine = new KubeEngine(store, {
+    dataDir: dshHome(),
+    fileNames: DSH_KUBE_FILE_NAMES,
     kubectlPath: readConfigField(config?.kubectlPath, DEFAULT_KUBECTL_PATH),
     commandTimeoutMs: readConfigField(config?.commandTimeoutMs, DEFAULT_COMMAND_TIMEOUT_MS),
     shellProfilePath: readConfigField(config?.shellProfilePath, DEFAULT_SHELL_PROFILE_PATH),

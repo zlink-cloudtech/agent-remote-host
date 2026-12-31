@@ -67,6 +67,7 @@ function makeFixture(options: FixtureOptions = {}): Fixture {
   const stateFile = join(dir, 'dsh-kube.active')
   const env: NodeJS.ProcessEnv = { SHELL: '/bin/zsh' }
   const engine = new KubeEngine(store, {
+    dataDir: dir,
     kubectlPath: fake.bin,
     backups: new BackupStore(join(dir, 'backups')),
     home: dir,
@@ -174,6 +175,8 @@ describe('host environment activation', () => {
     await f.engine.activate(f.prod.id)
     const env: NodeJS.ProcessEnv = {}
     const restarted = new KubeEngine(f.store, {
+      dataDir: f.dir,
+      exportToHost: true,
       kubectlPath: f.fake.bin,
       backups: new BackupStore(join(f.dir, 'backups')),
       home: f.dir,
@@ -318,6 +321,7 @@ describe('shell hook', () => {
   it('installs into bashrc or fish config.fish depending on the shell', async () => {
     const f = makeFixture({ shellProfilePath: '' })
     const bash = new KubeEngine(f.store, {
+      dataDir: f.dir,
       kubectlPath: f.fake.bin,
       backups: new BackupStore(join(f.dir, 'backups-b')),
       home: f.dir,
@@ -329,6 +333,7 @@ describe('shell hook', () => {
     const bashStatus = await bash.activationStatus()
     expect(bashStatus.hook.path).toBe(join(f.dir, '.bashrc'))
     const fish = new KubeEngine(f.store, {
+      dataDir: f.dir,
       kubectlPath: f.fake.bin,
       backups: new BackupStore(join(f.dir, 'backups-f')),
       home: f.dir,
@@ -393,6 +398,7 @@ describe('shell hook', () => {
   it('is unsupported on win32', async () => {
     const f = makeFixture()
     const engine = new KubeEngine(f.store, {
+      dataDir: f.dir,
       kubectlPath: f.fake.bin,
       backups: new BackupStore(join(f.dir, 'backups-w')),
       home: f.dir,

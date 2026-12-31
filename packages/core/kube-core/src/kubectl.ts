@@ -5,7 +5,7 @@
  * argv entries — and the kubeconfig is handed over as the child's `KUBECONFIG`
  * environment, never by mutating this process's environment.
  *
- * @module @zlink-cloudtech/dsh-kube/kubectl
+ * @module @zlink-cloudtech/kube-core/kubectl
  */
 
 import { spawn } from 'node:child_process'

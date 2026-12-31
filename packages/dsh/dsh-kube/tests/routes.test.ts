@@ -11,12 +11,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
-import { BackupStore } from '../src/backups.ts'
-import { KubeEngine } from '../src/engine.ts'
+import { BackupStore } from '@zlink-cloudtech/kube-core'
+import { KubeEngine } from '@zlink-cloudtech/kube-core'
 import { makeRoutes } from '../src/routes.ts'
 import { KUBE_API } from '../src/protocol.ts'
-import { ClusterStore, KubeError } from '../src/store.ts'
-import { makeFakeKubectl } from './helpers/fake-kubectl.ts'
+import { ClusterStore, KubeError } from '@zlink-cloudtech/kube-core'
+import { makeFakeKubectl } from '../../../core/kube-core/tests/helpers/fake-kubectl.ts'
 
 const dirs: string[] = []
 
@@ -58,6 +58,9 @@ function makeFixture(): Fixture {
   const store = new ClusterStore(join(dir, 'dsh-kube.json'))
   const env: NodeJS.ProcessEnv = { SHELL: '/bin/zsh' }
   const engine = new KubeEngine(store, {
+    dataDir: dir,
+    // The plugin's exportToHost setting defaults on (kube-core defaults off).
+    exportToHost: true,
     kubectlPath: fake.bin,
     backups: new BackupStore(join(dir, 'backups')),
     home: dir,

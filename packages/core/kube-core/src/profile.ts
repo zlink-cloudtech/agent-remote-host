@@ -8,7 +8,7 @@
  * rename. Symlinks are resolved to their target so a dotfile-managed profile
  * keeps its link.
  *
- * @module @zlink-cloudtech/dsh-kube/profile
+ * @module @zlink-cloudtech/kube-core/profile
  */
 
 import { createHash, randomBytes } from 'node:crypto'

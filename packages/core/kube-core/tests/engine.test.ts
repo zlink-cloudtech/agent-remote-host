@@ -47,6 +47,7 @@ function makeFixture(register = true): Fixture & { clusterId: string } {
   writeFileSync(kubeconfig, 'apiVersion: v1\ncurrent-context: prod\nkind: Config\n', { encoding: 'utf8', mode: 0o600 })
   const store = new ClusterStore(join(dir, 'dsh-kube.json'))
   const engine = new KubeEngine(store, {
+    dataDir: dir,
     kubectlPath: fake.bin,
     commandTimeoutMs: 10_000,
     backups: new BackupStore(join(dir, 'backups')),
@@ -150,7 +151,7 @@ describe('read', () => {
   it('reports a kubectl that cannot be resolved', async () => {
     const { store, dir } = makeFixture(false)
     const cluster = store.create({ name: 'x', kubeconfigPaths: [join(dir, 'config')] })
-    const engine = new KubeEngine(store, { kubectlPath: join(dir, 'no-such-kubectl'), env: {}, stateFile: join(dir, 'dsh-kube.active') })
+    const engine = new KubeEngine(store, { dataDir: dir, kubectlPath: join(dir, 'no-such-kubectl'), env: {}, stateFile: join(dir, 'dsh-kube.active') })
     const error = await engine.read(cluster.id).catch(caught => caught)
     expect((error as KubeError).code).toBe('E_KUBECTL_NOT_FOUND')
     expect((error as Error).message).toContain('kubectlPath')

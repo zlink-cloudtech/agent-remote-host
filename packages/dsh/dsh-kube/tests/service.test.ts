@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { KubeEngine } from '../src/engine.ts'
+import type { KubeEngine } from '@zlink-cloudtech/kube-core'
 import { createKubeService } from '../src/index.ts'
 import { DSH_KUBE_API_VERSION, DSH_KUBE_SERVICE } from '../src/service.ts'
 

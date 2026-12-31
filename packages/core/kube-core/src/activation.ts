@@ -10,7 +10,7 @@
  * and deactivating never rewrite a shell profile; only installing, updating
  * or removing the hook does, and only on an explicit user click.
  *
- * @module @zlink-cloudtech/dsh-kube/activation
+ * @module @zlink-cloudtech/kube-core/activation
  */
 
 import { delimiter } from 'node:path'

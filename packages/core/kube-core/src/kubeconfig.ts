@@ -10,7 +10,7 @@
  * A path that cannot be used becomes a {@link KubeWarning} instead of failing
  * the whole read, so one moved file does not hide the other registered files.
  *
- * @module @zlink-cloudtech/dsh-kube/kubeconfig
+ * @module @zlink-cloudtech/kube-core/kubeconfig
  */
 
 import { createHash } from 'node:crypto'

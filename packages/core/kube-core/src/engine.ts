@@ -13,7 +13,7 @@
  * E_APPLY_FAILED. Writes to one cluster are serialized; reads run at most four
  * at a time.
  *
- * @module @zlink-cloudtech/dsh-kube/engine
+ * @module @zlink-cloudtech/kube-core/engine
  */
 
 import { randomBytes } from 'node:crypto'
@@ -23,7 +23,6 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { KubeActivation } from './activation.ts'
 import { BackupStore, BACKUP_KEEP } from './backups.ts'
-import { dshHome } from './dsh-home.ts'
 import { mergeKubeconfigPaths, snapshotFiles, snapshotsMatch, writeTargetOf } from './kubeconfig.ts'
 import { DEFAULT_COMMAND_TIMEOUT_MS, resolveKubectl, runKubectl } from './kubectl.ts'
 import type {
@@ -49,8 +48,63 @@ const MAX_CONCURRENT_READS = 4
 /** Longest kubectl stderr excerpt echoed in an error message. */
 const STDERR_LIMIT = 4000
 
-/** Engine knobs, mirrored from the plugin config. */
+/** File names an app keeps under its data directory. */
+export interface KubeDataFileNames {
+  /** Cluster registry (default `kube.json`). */
+  store?: string
+  /** Active-KUBECONFIG state file (default `kube.active`). */
+  stateFile?: string
+  /** Per-cluster kubeconfig backups directory (default `kube-backups`). */
+  backups?: string
+  /** Shell profile backups directory (default `kube-profile-backups`). */
+  profileBackups?: string
+}
+
+/** Absolute locations of every file the engine and its store own. */
+export interface KubeDataPaths {
+  /** Cluster registry file. */
+  store: string
+  /** Active-KUBECONFIG state file. */
+  stateFile: string
+  /** Per-cluster kubeconfig backups directory. */
+  backups: string
+  /** Shell profile backups directory. */
+  profileBackups: string
+}
+
+/** Default file names under an app's data directory. */
+export const DEFAULT_KUBE_FILE_NAMES: Required<KubeDataFileNames> = {
+  store: 'kube.json',
+  stateFile: 'kube.active',
+  backups: 'kube-backups',
+  profileBackups: 'kube-profile-backups',
+}
+
+/**
+ * Resolve every engine-owned file under one data directory.
+ * @param dataDir - the app's data directory (the DSH plugin passes DSH_HOME).
+ * @param names - per-file name overrides (the DSH plugin keeps its historical names).
+ * @returns absolute file locations.
+ */
+export function kubeDataPaths(dataDir: string, names: KubeDataFileNames = {}): KubeDataPaths {
+  const resolved = { ...DEFAULT_KUBE_FILE_NAMES, ...names }
+  return {
+    store: join(dataDir, resolved.store),
+    stateFile: join(dataDir, resolved.stateFile),
+    backups: join(dataDir, resolved.backups),
+    profileBackups: join(dataDir, resolved.profileBackups),
+  }
+}
+
+/** Engine knobs, mirrored from the app config. */
 export interface KubeEngineOptions {
+  /**
+   * The app's data directory. State file, kubeconfig backups and shell
+   * profile backups live under it unless overridden one by one below.
+   */
+  dataDir: string
+  /** File names under {@link dataDir}; ignored for any path set explicitly. */
+  fileNames?: KubeDataFileNames
   /** `kubectlPath` setting; empty means `kubectl` from PATH. */
   kubectlPath?: string
   /** Ceiling for one kubectl invocation. */
@@ -71,7 +125,7 @@ export interface KubeEngineOptions {
   platform?: NodeJS.Platform
   /** Absolute path of the plain-text active KUBECONFIG state file (tests). */
   stateFile?: string
-  /** Whether the activation is projected onto the Host process.env. */
+  /** Whether the activation is projected onto this process's env (default false). */
   exportToHost?: boolean
 }
 
@@ -190,9 +244,10 @@ export class KubeEngine {
    * @param store - the cluster registration store.
    * @param options - kubectl path, ceilings and test seams.
    */
-  constructor(store: ClusterStore, options: KubeEngineOptions = {}) {
+  constructor(store: ClusterStore, options: KubeEngineOptions) {
+    const paths = kubeDataPaths(options.dataDir, options.fileNames)
     this.store = store
-    this.backups = options.backups ?? new BackupStore()
+    this.backups = options.backups ?? new BackupStore(paths.backups)
     this.kubectlPath = options.kubectlPath ?? ''
     this.commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS
     this.backupKeep = options.backupKeep ?? BACKUP_KEEP
@@ -201,10 +256,10 @@ export class KubeEngine {
       home: options.home ?? homedir(),
       env: options.env ?? process.env,
       platform: options.platform ?? process.platform,
-      profileBackups: options.profileBackups ?? join(dshHome(), 'kube-profile-backups'),
+      profileBackups: options.profileBackups ?? paths.profileBackups,
       shellProfilePath: options.shellProfilePath ?? '',
-      stateFile: options.stateFile ?? join(dshHome(), 'dsh-kube.active'),
-      exportToHost: options.exportToHost ?? true,
+      stateFile: options.stateFile ?? paths.stateFile,
+      exportToHost: options.exportToHost ?? false,
     })
   }
 

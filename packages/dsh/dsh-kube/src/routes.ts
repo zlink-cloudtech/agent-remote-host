@@ -19,7 +19,7 @@ import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { asJsonObject, readJsonBody, writeJson } from './http.ts'
 import { isLoopbackRequest } from './loopback.ts'
 import { connectionAdmits, type HostConnectionReader } from './connection-trust.ts'
-import type { KubeEngine } from './engine.ts'
+import type { KubeEngine } from '@zlink-cloudtech/kube-core'
 import {
   KUBE_API,
   type KubeClusterPatch,
@@ -28,7 +28,7 @@ import {
   type KubeFileSnapshot,
   type KubeSnapshot,
 } from './protocol.ts'
-import { KubeError, type ClusterStore } from './store.ts'
+import { KubeError, type ClusterStore } from '@zlink-cloudtech/kube-core'
 
 /** Route family dependencies. */
 export interface KubeRoutesDeps {

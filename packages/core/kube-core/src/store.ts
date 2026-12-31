@@ -11,12 +11,11 @@
  * every write, a corrupt file is reported verbatim instead of being rebuilt,
  * and a file written by a newer format version refuses further writes.
  *
- * @module @zlink-cloudtech/dsh-kube/store
+ * @module @zlink-cloudtech/kube-core/store
  */
 
 import { randomBytes } from 'node:crypto'
 import { readFileSync, renameSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import { writePrivateFileAtomic } from '@zlink-cloudtech/remote-core'
 import type {
   KubeActivationEffector,
@@ -25,7 +24,6 @@ import type {
   KubeErrorCode,
   KubeShellKind,
 } from './protocol.ts'
-import { dshHome } from './dsh-home.ts'
 
 /** On-disk store format this build writes. */
 export const STORE_VERSION = 1
@@ -94,11 +92,6 @@ export interface KubeActivationRecord {
 
 /** Shell kinds a stored activation may declare. */
 const SHELL_KINDS: readonly KubeShellKind[] = ['zsh', 'bash', 'fish', 'posix', 'powershell']
-
-/** The absolute path of the store file this process reads. */
-export function storePath(): string {
-  return join(dshHome(), 'dsh-kube.json')
-}
 
 /** One parsed store file: the raw object plus its validated cluster rows. */
 interface LoadedStore {
@@ -248,10 +241,10 @@ export class ClusterStore {
   private cache: { mtimeMs: number; size: number; loaded: LoadedStore } | undefined
 
   /**
-   * @param path - store file path override (defaults to `$DSH_HOME/dsh-kube.json`).
+   * @param path - store file path; the app picks it (core never chooses a data directory).
    */
-  constructor(path?: string) {
-    this.path = path ?? storePath()
+  constructor(path: string) {
+    this.path = path
   }
 
   /** Every registered cluster, in store order. */

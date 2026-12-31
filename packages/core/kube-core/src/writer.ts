@@ -13,7 +13,7 @@
  * staged file. A failed validation deletes the temporary file and leaves the
  * user's kubeconfig untouched.
  *
- * @module @zlink-cloudtech/dsh-kube/writer
+ * @module @zlink-cloudtech/kube-core/writer
  */
 
 import { randomBytes } from 'node:crypto'

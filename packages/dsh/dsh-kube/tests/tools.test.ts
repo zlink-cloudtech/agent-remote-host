@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { KubeEngine } from '../src/engine.ts'
+import type { KubeEngine } from '@zlink-cloudtech/kube-core'
 import { kubeListContextsTool, renderClusters } from '../src/tools.ts'
 
 /** One cluster as the list projection reports it. */

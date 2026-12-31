@@ -11,7 +11,7 @@
 
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { KubeEngine } from './engine.ts'
+import type { KubeEngine } from '@zlink-cloudtech/kube-core'
 
 /** One text content block (the only render shape this tool emits). */
 function text(value: string): ContentBlock[] {

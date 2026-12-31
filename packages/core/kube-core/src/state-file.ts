@@ -1,24 +1,16 @@
 /**
- * The `$DSH_HOME/dsh-kube.active` projection: the active merged KUBECONFIG
+ * The active-KUBECONFIG state file (the DSH plugin keeps it at
+ * `$DSH_HOME/dsh-kube.active`): the active merged KUBECONFIG
  * value as one plain-text line, read by the shell hook (never sourced) and by
  * the Host environment projection. The activation record in the store stays
  * the single source of truth; this file is rewritten on every activation.
  *
- * @module @zlink-cloudtech/dsh-kube/state-file
+ * @module @zlink-cloudtech/kube-core/state-file
  */
 import { readFileSync, unlinkSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter } from 'node:path'
 import { writePrivateFileAtomic } from '@zlink-cloudtech/remote-core'
-import { dshHome } from './dsh-home.ts'
 import { assertExportableFiles } from './profile.ts'
-
-/** File name of the active KUBECONFIG projection inside DSH_HOME. */
-export const STATE_FILE_NAME = 'dsh-kube.active'
-
-/** Default absolute path of the state file. */
-export function stateFilePath(): string {
-  return join(dshHome(), STATE_FILE_NAME)
-}
 
 /** Read the projected KUBECONFIG value; undefined when absent or empty. */
 export function readState(path: string): string | undefined {

@@ -5,7 +5,7 @@
  * shell profile being read. The plugin remembers the original value and only
  * restores it while the variable still holds the value it wrote itself.
  *
- * @module @zlink-cloudtech/dsh-kube/host-env
+ * @module @zlink-cloudtech/kube-core/host-env
  */
 
 /** Apply/restore `KUBECONFIG` on one environment object. */
@@ -46,7 +46,7 @@ export class HostEnv {
       if (this.original === undefined) delete this.env.KUBECONFIG
       else this.env.KUBECONFIG = this.original
     } else if (this.lastApplied !== undefined && current !== this.lastApplied) {
-      console.warn('[dsh-kube] KUBECONFIG was changed by someone else; leaving it as is')
+      console.warn('[kube-core] KUBECONFIG was changed by someone else; leaving it as is')
     }
     this.captured = false
     this.original = undefined

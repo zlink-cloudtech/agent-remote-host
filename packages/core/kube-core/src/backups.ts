@@ -6,7 +6,7 @@
  * credentials: the directory is owner-only (0700), every file is owner-only
  * (0600), and the file name carries only a timestamp plus a content prefix.
  *
- * @module @zlink-cloudtech/dsh-kube/backups
+ * @module @zlink-cloudtech/kube-core/backups
  */
 
 import { createHash } from 'node:crypto'
@@ -14,7 +14,6 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { open, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import type { KubeBackupInfo } from './protocol.ts'
-import { dshHome } from './dsh-home.ts'
 import { KubeError } from './store.ts'
 import { readCurrentContextFromText } from './writer.ts'
 
@@ -29,11 +28,6 @@ const STAMP_LENGTH = 18
 
 /** Bytes read from a backup to recover its `current-context` line. */
 const HEADER_BYTES = 8192
-
-/** The root directory holding every cluster's backups. */
-export function kubeBackupsRoot(): string {
-  return join(dshHome(), 'kube-backups')
-}
 
 /** Two-digit zero padding. */
 function pad(value: number, width: number): string {
@@ -91,10 +85,10 @@ export class BackupStore {
   readonly root: string
 
   /**
-   * @param root - backup root override (defaults to `$DSH_HOME/kube-backups`).
+   * @param root - backup root directory; the app picks it (see {@link kubeDataPaths}).
    */
-  constructor(root?: string) {
-    this.root = root ?? kubeBackupsRoot()
+  constructor(root: string) {
+    this.root = root
   }
 
   /** The directory holding one cluster's backups. */
