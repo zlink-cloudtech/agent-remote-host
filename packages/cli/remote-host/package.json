@@ -1,0 +1,40 @@
+{
+  "name": "@zlink-cloudtech/remote-host",
+  "description": "Command-line remote operations over SSH and kubeconfig: run commands, transfer files, forward ports and run cluster-wide on configured hosts, and read or switch kubeconfig contexts with backup and verification. Standalone app over ssh-core and kube-core with its own data directory (~/.remote-host); no DSH needed.",
+  "version": "0.7.0",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "bin": {
+    "remote-host": "lib/bin.js"
+  },
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsgo --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@zlink-cloudtech/kube-core": "workspace:^",
+    "@zlink-cloudtech/remote-core": "workspace:^",
+    "@zlink-cloudtech/ssh-core": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.0",
+    "tsdown": "0.22.2",
+    "typescript": "~5.7.2",
+    "vitest": "^4.1.11"
+  },
+  "files": [
+    "lib/**/*.js",
+    "lib/**/*.js.map",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT"
+}
