@@ -55,7 +55,7 @@ const MANIFEST = [
   {
     file: 'dsh-home.ts',
     source: 'shared/host/dsh-home.ts',
-    targets: ['packages/dsh-ssh/src/dsh-home.ts', 'packages/dsh-kube/src/dsh-home.ts'],
+    targets: ['packages/dsh/dsh-ssh/src/dsh-home.ts', 'packages/dsh/dsh-kube/src/dsh-home.ts'],
   },
   {
     // Tool-surface conventions: the prompt-section order band, the
@@ -63,41 +63,41 @@ const MANIFEST = [
     // lifecycle shared by every package that registers model-facing tools.
     file: 'tool-surface.ts',
     source: 'shared/host/tool-surface.ts',
-    targets: ['packages/dsh-ssh/src/tool-surface.ts', 'packages/dsh-kube/src/tool-surface.ts'],
+    targets: ['packages/dsh/dsh-ssh/src/tool-surface.ts', 'packages/dsh/dsh-kube/src/tool-surface.ts'],
   },
   {
     // Host single-instance guard: error-level duplicate apply() must not throw
     // into the loader (one plugin failing would take the GUI boot with it).
     file: 'mount-once.ts',
     source: 'shared/host/mount-once.ts',
-    targets: ['packages/dsh-ssh/src/mount-once.ts', 'packages/dsh-kube/src/mount-once.ts'],
+    targets: ['packages/dsh/dsh-ssh/src/mount-once.ts', 'packages/dsh/dsh-kube/src/mount-once.ts'],
   },
   {
     // Optional bridge to the Host connection trust decision (`admit`).
     file: 'connection-trust.ts',
     source: 'shared/host/connection-trust.ts',
-    targets: ['packages/dsh-ssh/src/connection-trust.ts', 'packages/dsh-kube/src/connection-trust.ts'],
+    targets: ['packages/dsh/dsh-ssh/src/connection-trust.ts', 'packages/dsh/dsh-kube/src/connection-trust.ts'],
   },
   {
     // Strict loopback fence: socket address, Host header, same-origin markers.
     file: 'loopback.ts',
     source: 'shared/host/loopback.ts',
-    targets: ['packages/dsh-ssh/src/loopback.ts', 'packages/dsh-kube/src/loopback.ts'],
+    targets: ['packages/dsh/dsh-ssh/src/loopback.ts', 'packages/dsh/dsh-kube/src/loopback.ts'],
   },
   {
     // Bounded JSON body readers/writers for the host route families.
     file: 'http.ts',
     source: 'shared/host/http.ts',
-    targets: ['packages/dsh-ssh/src/http.ts', 'packages/dsh-kube/src/http.ts'],
+    targets: ['packages/dsh/dsh-ssh/src/http.ts', 'packages/dsh/dsh-kube/src/http.ts'],
   },
   {
     // Anonymous install telemetry: one heartbeat per browser per UTC day.
     file: 'telemetry.ts',
     source: 'shared/client/telemetry.ts',
     targets: [
-      'packages/dsh-ssh/src/client/telemetry.ts',
-      'packages/dsh-remote-panel/src/client/telemetry.ts',
-      'packages/dsh-kube/src/client/telemetry.ts',
+      'packages/dsh/dsh-ssh/src/client/telemetry.ts',
+      'packages/dsh/dsh-remote-panel/src/client/telemetry.ts',
+      'packages/dsh/dsh-kube/src/client/telemetry.ts',
     ],
   },
   {
@@ -106,9 +106,9 @@ const MANIFEST = [
     file: 'remote-panel-contract.ts',
     source: 'shared/client/remote-panel-contract.ts',
     targets: [
-      'packages/dsh-remote-panel/src/client/contract.ts',
-      'packages/dsh-ssh/src/client/contract.ts',
-      'packages/dsh-kube/src/client/contract.ts',
+      'packages/dsh/dsh-remote-panel/src/client/contract.ts',
+      'packages/dsh/dsh-ssh/src/client/contract.ts',
+      'packages/dsh/dsh-kube/src/client/contract.ts',
     ],
   },
 ]
@@ -128,14 +128,15 @@ export function copyEntries(root = REPO_ROOT) {
  *
  * `pnpm -r` and `pnpm --filter <pkg> <script>` run with the package directory
  * as cwd; scoping there keeps parallel builds from rewriting (and racing on)
- * another package's copies. A cwd outside `packages/<pkg>` (repo root, CI
+ * another package's copies. A cwd outside `packages/<layer>/<pkg>` (repo root, CI
  * checkout, tests) means "all entries".
  */
 export function scopeFor(cwd = process.cwd(), root = REPO_ROOT) {
   const rel = relative(root, resolve(cwd))
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return undefined
   const parts = rel.split(sep).filter(Boolean)
-  return parts.length >= 2 && parts[0] === 'packages' ? join(root, 'packages', parts[1]) : undefined
+  // Packages live one layer down: packages/<layer>/<name> (core, dsh, cli).
+  return parts.length >= 3 && parts[0] === 'packages' ? join(root, 'packages', parts[1], parts[2]) : undefined
 }
 
 /** Copy entries under one package scope (all entries when undefined). */

@@ -12,6 +12,15 @@
  * @module dsh-web/shared/vitest-client-aliases
  */
 
+/**
+ * Resolve conditions that point workspace core packages (`packages/core/*`)
+ * at their TypeScript sources through the `source` export condition, so
+ * app-layer tests run against core sources without a prior core build. The
+ * remaining entries restate Vite's server defaults, which an explicit
+ * `conditions` list would otherwise replace.
+ */
+export const CORE_SOURCE_CONDITIONS = ['source', 'module', 'node', 'development|production']
+
 /** Shared Vite/Vitest resolve aliases for dynamic DSH client packages. */
 export const DSH_DYNAMIC_CLIENT_ALIASES = [
   {

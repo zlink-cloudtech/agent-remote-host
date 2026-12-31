@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-/** Repository root, the directory holding packages/. */
+/** Repository root, the directory holding packages/dsh/. */
 export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url))
 
 /** Package name of the distribution bundle. */
@@ -16,8 +16,8 @@ export const AGGREGATE_NAME = "@zlink-cloudtech/dsh-remote"
 /** Prefix every aggregate row id must carry (namespacing contract). */
 export const ROW_ID_PREFIX = "remote-"
 
-/** Workspace package directory, from pnpm-workspace.yaml. */
-const PACKAGES_DIR = "packages"
+/** DSH app-layer package directory (packages/dsh/* in pnpm-workspace.yaml). */
+const PACKAGES_DIR = join("packages", "dsh")
 
 /**
  * Patch files a bundle declares, normalized the way app-boot reads them.
@@ -122,7 +122,7 @@ export async function checkBundle(root = REPO_ROOT) {
   if (aggregate === undefined) {
     return {
       ok: false,
-      failures: [AGGREGATE_NAME + ": no such package under packages/"],
+      failures: [AGGREGATE_NAME + ": no such package under packages/dsh/"],
       capabilities: [],
       rows: [],
     }

@@ -3,7 +3,7 @@
   "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "Remote operations for DeepSeek Harness (DSH): independent capability plugins (SSH, Kubernetes) with shared Host plumbing.",
+  "description": "Remote operations (SSH, Kubernetes): domain cores under packages/core, DSH plugin apps under packages/dsh and standalone CLI apps under packages/cli.",
   "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
@@ -11,10 +11,11 @@
   "scripts": {
     "build": "node scripts/sync-shared.mjs && pnpm -r build",
     "test": "pnpm -r test && pnpm test:scripts",
-    "test:scripts": "node --test scripts/version.test.mjs scripts/sync-shared.test.mjs scripts/check-bundle.test.mjs",
+    "test:scripts": "node --test scripts/version.test.mjs scripts/sync-shared.test.mjs scripts/check-bundle.test.mjs scripts/check-layers.test.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
+    "check:layers": "node scripts/check-layers.mjs",
     "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm -r typecheck && pnpm sync-shared:check && pnpm version:check && pnpm check:bundle",
+    "lint": "pnpm -r typecheck && pnpm sync-shared:check && pnpm version:check && pnpm check:bundle && pnpm check:layers",
     "sync-shared": "node scripts/sync-shared.mjs",
     "sync-shared:check": "node scripts/sync-shared.mjs --check",
     "version:check": "node scripts/version.mjs check",

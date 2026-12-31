@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           filters=()
-          for manifest in packages/*/package.json; do
+          for manifest in packages/*/*/package.json; do
             name="$(node -p "require('./$manifest').name")"
             version="$(node -p "require('./$manifest').version")"
             if npm view "$name@$version" version >/dev/null 2>&1; then

@@ -5,7 +5,7 @@
  * version - one version source for the whole workspace.
  *
  * `VERSION` at the repo root is the single source of truth; the root
- * `package.json` and every `packages/<name>/package.json` must carry the same
+ * `package.json` and every `packages/<layer>/<name>/package.json` must carry the same
  * `x.y.z` value. Per-package versions are a defect: the capability packages
  * ship together and each client half bakes its own manifest version into the
  * install heartbeat, so drift reports false installs.
@@ -132,11 +132,11 @@ export async function readVersionFile(root = REPO_ROOT) {
   return { version, path, raw }
 }
 
-async function packageManifestFiles(root) {
-  const packagesDir = join(root, 'packages')
+/** Sorted subdirectory names of one directory (empty when it does not exist). */
+async function subdirectories(dir) {
   let entries
   try {
-    entries = await readdir(packagesDir, { withFileTypes: true })
+    entries = await readdir(dir, { withFileTypes: true })
   } catch (error) {
     if (error.code === 'ENOENT') return []
     throw error
@@ -145,13 +145,25 @@ async function packageManifestFiles(root) {
     .filter(entry => entry.isDirectory())
     .map(entry => entry.name)
     .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(name => join(packagesDir, name, 'package.json'))
+}
+
+/** Workspace manifests: one per `packages/<layer>/<name>` directory. */
+async function packageManifestFiles(root) {
+  const packagesDir = join(root, 'packages')
+  const files = []
+  for (const layer of await subdirectories(packagesDir)) {
+    for (const name of await subdirectories(join(packagesDir, layer))) {
+      files.push(join(packagesDir, layer, name, 'package.json'))
+    }
+  }
+  return files
 }
 
 /**
  * Every manifest that must carry the single version: the workspace root plus
- * every `packages/<name>/package.json` (the pnpm workspace glob is
- * `packages/*`). A new capability package is picked up without registration.
+ * every `packages/<layer>/<name>/package.json` (the pnpm workspace globs are
+ * `packages/core/*`, `packages/dsh/*` and `packages/cli/*`). A new package is
+ * picked up without registration.
  */
 export async function readManifests(root = REPO_ROOT) {
   const base = resolve(root)

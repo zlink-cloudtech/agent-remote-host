@@ -204,11 +204,98 @@ importers:
         specifier: 0.22.2
         version: 0.22.2(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@5.7.3)
 
-  packages/dsh-kube:
+  packages/cli/remote-host:
+    dependencies:
+      '@zlink-cloudtech/kube-core':
+        specifier: workspace:^
+        version: link:../../core/kube-core
+      '@zlink-cloudtech/remote-core':
+        specifier: workspace:^
+        version: link:../../core/remote-core
+      '@zlink-cloudtech/ssh-core':
+        specifier: workspace:^
+        version: link:../../core/ssh-core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.0
+        version: 22.20.7
+      tsdown:
+        specifier: 0.22.2
+        version: 0.22.2(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@5.7.3)
+      typescript:
+        specifier: ~5.7.2
+        version: 5.7.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
+
+  packages/core/kube-core:
+    dependencies:
+      '@zlink-cloudtech/remote-core':
+        specifier: workspace:^
+        version: link:../remote-core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.0
+        version: 22.20.7
+      tsdown:
+        specifier: 0.22.2
+        version: 0.22.2(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@5.7.3)
+      typescript:
+        specifier: ~5.7.2
+        version: 5.7.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
+
+  packages/core/remote-core:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.0
+        version: 22.20.7
+      tsdown:
+        specifier: 0.22.2
+        version: 0.22.2(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@5.7.3)
+      typescript:
+        specifier: ~5.7.2
+        version: 5.7.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
+
+  packages/core/ssh-core:
+    dependencies:
+      '@zlink-cloudtech/remote-core':
+        specifier: workspace:^
+        version: link:../remote-core
+      ssh2:
+        specifier: ^1.17.0
+        version: 1.17.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.0
+        version: 22.20.7
+      '@types/ssh2':
+        specifier: ^1.15.5
+        version: 1.15.6
+      tsdown:
+        specifier: 0.22.2
+        version: 0.22.2(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@5.7.3)
+      typescript:
+        specifier: ~5.7.2
+        version: 5.7.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
+
+  packages/dsh/dsh-kube:
     dependencies:
       '@deepseek-ai/schemastery':
         specifier: ~3.20.0-alpha.2
         version: 3.20.0-alpha.2
+      '@zlink-cloudtech/kube-core':
+        specifier: workspace:^
+        version: link:../../core/kube-core
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: ~4.2.0-alpha.2
@@ -271,7 +358,7 @@ importers:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
 
-  packages/dsh-remote:
+  packages/dsh/dsh-remote:
     dependencies:
       '@zlink-cloudtech/dsh-kube':
         specifier: workspace:^
@@ -283,7 +370,7 @@ importers:
         specifier: workspace:^
         version: link:../dsh-ssh
 
-  packages/dsh-remote-panel:
+  packages/dsh/dsh-remote-panel:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: ~4.2.0-alpha.2
@@ -334,7 +421,7 @@ importers:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
 
-  packages/dsh-ssh:
+  packages/dsh/dsh-ssh:
     dependencies:
       '@deepseek-ai/schemastery':
         specifier: ~3.20.0-alpha.2
@@ -345,9 +432,9 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
-      ssh2:
-        specifier: ^1.17.0
-        version: 1.17.0
+      '@zlink-cloudtech/ssh-core':
+        specifier: workspace:^
+        version: link:../../core/ssh-core
       ws:
         specifier: ^8.18.0
         version: 8.23.1
@@ -406,9 +493,6 @@ importers:
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.3)
-      '@types/ssh2':
-        specifier: ^1.15.5
-        version: 1.15.6
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.2
@@ -1175,6 +1259,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:

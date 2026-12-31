@@ -54,9 +54,9 @@ function baseSpec() {
 async function makeRepo(spec) {
   const root = await mkdtemp(join(tmpdir(), "check-bundle-"))
   for (const [dir, manifest, patch] of spec) {
-    await mkdir(join(root, "packages", dir), { recursive: true })
-    await writeFile(join(root, "packages", dir, "package.json"), JSON.stringify(manifest, null, 2))
-    if (patch !== undefined) await writeFile(join(root, "packages", dir, "cordis.patch.yml"), patch)
+    await mkdir(join(root, "packages", "dsh", dir), { recursive: true })
+    await writeFile(join(root, "packages", "dsh", dir, "package.json"), JSON.stringify(manifest, null, 2))
+    if (patch !== undefined) await writeFile(join(root, "packages", "dsh", dir, "cordis.patch.yml"), patch)
   }
   return root
 }
