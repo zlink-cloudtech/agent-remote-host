@@ -40,9 +40,9 @@ const SHARED_SOURCES = [
 ]
 
 const PACKAGE_DIRS = [
-  'packages/dsh-ssh',
-  'packages/dsh-kube',
-  'packages/dsh-remote-panel',
+  'packages/dsh/dsh-ssh',
+  'packages/dsh/dsh-kube',
+  'packages/dsh/dsh-remote-panel',
 ]
 
 /** Create a fixture checkout with every manifest source and an empty shared tree. */
@@ -102,8 +102,8 @@ test('applySync writes every copy with a generated header', async t => {
 
 test('applySync is scoped to the current package', async t => {
   const root = await makeFixture(t)
-  const sshScope = join(root, 'packages/dsh-ssh')
-  const kubeTarget = join(root, 'packages/dsh-kube/src/dsh-home.ts')
+  const sshScope = join(root, 'packages/dsh/dsh-ssh')
+  const kubeTarget = join(root, 'packages/dsh/dsh-kube/src/dsh-home.ts')
   await applySync(root, undefined)
   await unlink(kubeTarget)
   const written = await applySync(root, sshScope)
@@ -114,8 +114,8 @@ test('applySync is scoped to the current package', async t => {
 test('scopeFor maps cwd onto its package directory', () => {
   const root = '/tmp/repo'
   assert.equal(scopeFor(root, root), undefined)
-  assert.equal(scopeFor(join(root, 'packages/dsh-ssh'), root), join(root, 'packages/dsh-ssh'))
-  assert.equal(scopeFor(join(root, 'packages/dsh-kube/src/client'), root), join(root, 'packages/dsh-kube'))
+  assert.equal(scopeFor(join(root, 'packages/dsh/dsh-ssh'), root), join(root, 'packages/dsh/dsh-ssh'))
+  assert.equal(scopeFor(join(root, 'packages/dsh/dsh-kube/src/client'), root), join(root, 'packages/dsh/dsh-kube'))
   assert.equal(scopeFor('/tmp/elsewhere', root), undefined)
 })
 
@@ -124,21 +124,21 @@ test('checkSync reports missing, mangled and drifted copies', async t => {
   await applySync(root, undefined)
   assert.deepEqual(await checkSync(root, undefined), [])
 
-  const missing = join(root, 'packages/dsh-ssh/src/http.ts')
+  const missing = join(root, 'packages/dsh/dsh-ssh/src/http.ts')
   await unlink(missing)
   assert.deepEqual((await checkSync(root, undefined)).map(entry => [entry.target, entry.reason]), [
     [missing, 'missing'],
   ])
 
   await applySync(root, undefined)
-  const mangled = join(root, 'packages/dsh-kube/src/loopback.ts')
+  const mangled = join(root, 'packages/dsh/dsh-kube/src/loopback.ts')
   await writeFile(mangled, 'export const value = 1\n', 'utf8')
   assert.deepEqual((await checkSync(root, undefined)).map(entry => [entry.target, entry.reason]), [
     [mangled, 'header missing or mangled'],
   ])
 
   await applySync(root, undefined)
-  const drifted = join(root, 'packages/dsh-remote-panel/src/client/contract.ts')
+  const drifted = join(root, 'packages/dsh/dsh-remote-panel/src/client/contract.ts')
   await writeFile(drifted, `${headerFor('remote-panel-contract.ts', 'shared/client/remote-panel-contract.ts')}\n// edited\n`, 'utf8')
   assert.deepEqual((await checkSync(root, undefined)).map(entry => [entry.target, entry.reason]), [
     [drifted, 'content drifted from shared source'],
@@ -151,23 +151,23 @@ test('auditIgnored flags targets missing from the package .gitignore', async t =
   const init = spawnSync('git', ['-C', root, 'init', '-q'], { encoding: 'utf8' })
   assert.equal(init.status, 0, init.stderr)
 
-  const kubeScope = join(root, 'packages/dsh-kube')
+  const kubeScope = join(root, 'packages/dsh/dsh-kube')
   const entries = scopedEntries(kubeScope, root)
   assert.equal(entries.length, 8)
   assert.deepEqual(auditIgnored(entries, root), { checked: true, unignored: [] })
 
-  const ignoreFile = join(root, 'packages/dsh-kube/.gitignore')
+  const ignoreFile = join(root, 'packages/dsh/dsh-kube/.gitignore')
   const text = await readFile(ignoreFile, 'utf8')
   await writeFile(ignoreFile, text.replace('/src/loopback.ts\n', ''), 'utf8')
   assert.deepEqual(auditIgnored(entries, root), {
     checked: true,
-    unignored: [join(root, 'packages/dsh-kube/src/loopback.ts')],
+    unignored: [join(root, 'packages/dsh/dsh-kube/src/loopback.ts')],
   })
 })
 
 test('auditIgnored skips a root outside a git checkout', async t => {
   const root = await makeFixture(t)
-  const entries = scopedEntries(join(root, 'packages/dsh-ssh'), root)
+  const entries = scopedEntries(join(root, 'packages/dsh/dsh-ssh'), root)
   assert.deepEqual(auditIgnored(entries, root), { checked: false, unignored: [] })
 })
 

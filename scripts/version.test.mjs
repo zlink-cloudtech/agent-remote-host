@@ -50,10 +50,10 @@ async function makeRepo(t, options = {}) {
     await writeFile(join(root, 'VERSION'), `${options.versionFile ?? version}\n`, 'utf8')
   }
   await writeFile(join(root, 'package.json'), manifestText('fixture-root', options.rootVersion ?? version), 'utf8')
-  const packages = options.packages ?? { a: version, b: version }
+  const packages = options.packages ?? { 'core/a': version, 'dsh/b': version }
   for (const [name, packageVersion] of Object.entries(packages)) {
     await mkdir(join(root, 'packages', name), { recursive: true })
-    await writeFile(join(root, 'packages', name, 'package.json'), manifestText(`fixture-${name}`, packageVersion), 'utf8')
+    await writeFile(join(root, 'packages', name, 'package.json'), manifestText(`fixture-${name.replace('/', '-')}`, packageVersion), 'utf8')
   }
   return root
 }
@@ -86,10 +86,10 @@ test('check passes when VERSION and every manifest agree', async t => {
 })
 
 test('check names only the drifted manifest', async t => {
-  const root = await makeRepo(t, { packages: { a: '1.2.3', b: '1.2.2' } })
+  const root = await makeRepo(t, { packages: { 'core/a': '1.2.3', 'dsh/b': '1.2.2' } })
   const result = await checkVersions(root)
   assert.equal(result.ok, false)
-  assert.deepEqual(result.mismatches.map(item => item.path), [join('packages', 'b', 'package.json')])
+  assert.deepEqual(result.mismatches.map(item => item.path), [join('packages', 'dsh', 'b', 'package.json')])
   assert.equal(result.mismatches[0].version, '1.2.2')
   assert.equal(result.mismatches[0].expected, '1.2.3')
 })
@@ -103,7 +103,7 @@ test('check catches a drifted root manifest', async t => {
 
 test('a package directory without package.json is skipped', async t => {
   const root = await makeRepo(t)
-  await mkdir(join(root, 'packages', 'empty'), { recursive: true })
+  await mkdir(join(root, 'packages', 'dsh', 'empty'), { recursive: true })
   const result = await checkVersions(root)
   assert.equal(result.ok, true)
   assert.equal(result.manifests.length, 3)
@@ -203,13 +203,13 @@ test('rewriteManifestVersion preserves CRLF line endings', () => {
 })
 
 test('release refuses an inconsistent tree and changes nothing', async t => {
-  const root = await makeRepo(t, { packages: { a: '1.2.3', b: '1.2.2' } })
-  const before = await readFile(join(root, 'packages', 'b', 'package.json'), 'utf8')
+  const root = await makeRepo(t, { packages: { 'core/a': '1.2.3', 'dsh/b': '1.2.2' } })
+  const before = await readFile(join(root, 'packages', 'dsh', 'b', 'package.json'), 'utf8')
   await assert.rejects(release(root, { target: 'patch', git: false, log: () => {} }), error => {
     assert.equal(error.code, 'E_VERSION_CHECK')
     return true
   })
-  assert.equal(await readFile(join(root, 'packages', 'b', 'package.json'), 'utf8'), before)
+  assert.equal(await readFile(join(root, 'packages', 'dsh', 'b', 'package.json'), 'utf8'), before)
   assert.equal(await readFile(join(root, 'VERSION'), 'utf8'), '1.2.3\n')
 })
 
@@ -226,12 +226,12 @@ test('release --dry-run prints the plan and writes nothing', async t => {
 })
 
 test('release --no-git rewrites VERSION and every manifest', async t => {
-  const root = await makeRepo(t, { packages: { a: '1.2.3', b: '1.2.3' } })
+  const root = await makeRepo(t, { packages: { 'core/a': '1.2.3', 'dsh/b': '1.2.3' } })
   const result = await release(root, { target: 'minor', git: false, log: () => {} })
   assert.equal(result.version, '1.3.0')
   assert.equal(result.tag, null)
   assert.equal(await readFile(join(root, 'VERSION'), 'utf8'), '1.3.0\n')
-  for (const file of ['package.json', join('packages', 'a', 'package.json'), join('packages', 'b', 'package.json')]) {
+  for (const file of ['package.json', join('packages', 'core', 'a', 'package.json'), join('packages', 'dsh', 'b', 'package.json')]) {
     assert.equal(JSON.parse(await readFile(join(root, file), 'utf8')).version, '1.3.0', file)
   }
   const check = await checkVersions(root)
@@ -297,10 +297,10 @@ test('CLI: check exits 0 on a consistent checkout and 1 on drift', async t => {
   assert.equal(passed.status, 0, passed.stderr)
   assert.match(passed.stdout, /version check passed: 4 files at v1\.2\.3/)
 
-  const bad = await makeRepo(t, { packages: { a: '1.2.3', b: '1.2.2' } })
+  const bad = await makeRepo(t, { packages: { 'core/a': '1.2.3', 'dsh/b': '1.2.2' } })
   const failed = runCli(['check', '--root', bad])
   assert.equal(failed.status, 1)
-  assert.match(failed.stderr, /packages\/b\/package\.json is 1\.2\.2 \(expected 1\.2\.3\)/)
+  assert.match(failed.stderr, /packages\/dsh\/b\/package\.json is 1\.2\.2 \(expected 1\.2\.3\)/)
 })
 
 test('CLI: release --dry-run reports the next version without writing', async t => {

@@ -1,6 +1,6 @@
 {
-  "name": "@zlink-cloudtech/dsh-remote-panel",
-  "description": "Remote operations shell for the dsh web GUI: one sidebar entry and a first-level SSH | K8s tab bar that capability plugins contribute their pages to (cordis client service `remoteShell`). Host half is a no-op, so capability packages stay independent.",
+  "name": "@zlink-cloudtech/dsh-kube",
+  "description": "Kubernetes context management for the dsh web GUI, driven by kubeconfig only: register clusters (name + kubeconfig paths), activate one cluster in the terminal (or record a manual activation), see the active cluster's merged current-context, and apply a context switch with backup, read-back verification and undo. Local kubectl config operations only — the MVP never contacts a cluster. Agent tool: kube_list_contexts (read-only).",
   "version": "0.7.0",
   "icon": "icon.svg",
   "type": "module",
@@ -18,6 +18,10 @@
     "./client": {
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
+    },
+    "./service": {
+      "types": "./lib/types/service.d.ts",
+      "default": "./lib/service.js"
     },
     "./src/*": "./src/*",
     "./locale/en.json": "./locale/en.json",
@@ -41,12 +45,15 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/sync-shared.mjs && tsc -b tsconfig.build.json && tsdown",
+    "build": "node ../../../scripts/sync-shared.mjs && tsc -b tsconfig.build.json && tsdown",
     "bundle": "tsdown",
-    "watch": "node ../../scripts/sync-shared.mjs && tsdown --watch",
-    "typecheck": "node ../../scripts/sync-shared.mjs && tsgo --noEmit",
-    "test": "node ../../scripts/sync-shared.mjs && vitest run",
-    "test:watch": "node ../../scripts/sync-shared.mjs && vitest"
+    "watch": "node ../../../scripts/sync-shared.mjs && tsdown --watch",
+    "typecheck": "node ../../../scripts/sync-shared.mjs && tsgo --noEmit",
+    "test": "node ../../../scripts/sync-shared.mjs && vitest run",
+    "test:watch": "node ../../../scripts/sync-shared.mjs && vitest"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.20.0-alpha.2"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh": ">=0.2.3-alpha.3",
@@ -60,6 +67,10 @@
     "@deepseek-ai/dsh-client-ui-renderer": "^0.2.3-alpha.3",
     "@deepseek-ai/dsh-client-ui-sidebar": "^0.2.3-alpha.3",
     "@deepseek-ai/dsh-client-ui-slots": "^0.2.3-alpha.3",
+    "@deepseek-ai/dsh-host-webserver": "^0.2.3-alpha.3",
+    "@deepseek-ai/dsh-llm": "^0.2.3-alpha.3",
+    "@deepseek-ai/dsh-system-prompt": "^0.2.3-alpha.3",
+    "@deepseek-ai/dsh-tools": "^0.2.3-alpha.3",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.2",
     "@types/react-dom": "~19.3.0",

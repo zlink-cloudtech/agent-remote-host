@@ -3,7 +3,7 @@
  * bundle preset emits the no-op node half (lib/index.js) and the browser
  * bundle (lib/client.js) from src/client/index.ts.
  */
-import { clientBundle } from '../../shared/tsdown.client.ts'
+import { clientBundle } from '../../../shared/tsdown.client.ts'
 
 export default clientBundle('@zlink-cloudtech/dsh-remote-panel', ['src/index.ts'], {
   libExternal: [

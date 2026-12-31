@@ -3,7 +3,7 @@
  * kubectl runner, writer, routes, tools, service) plus the browser bundle
  * (the K8s page contributed into the remote shell).
  */
-import { clientBundle } from '../../shared/tsdown.client.ts'
+import { clientBundle } from '../../../shared/tsdown.client.ts'
 
 export default clientBundle('@zlink-cloudtech/dsh-kube', ['src/index.ts'], {
   libExternal: [

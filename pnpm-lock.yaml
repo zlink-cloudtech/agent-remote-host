@@ -204,7 +204,7 @@ importers:
         specifier: 0.22.2
         version: 0.22.2(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@5.7.3)
 
-  packages/dsh-kube:
+  packages/dsh/dsh-kube:
     dependencies:
       '@deepseek-ai/schemastery':
         specifier: ~3.20.0-alpha.2
@@ -271,7 +271,7 @@ importers:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
 
-  packages/dsh-remote:
+  packages/dsh/dsh-remote:
     dependencies:
       '@zlink-cloudtech/dsh-kube':
         specifier: workspace:^
@@ -283,7 +283,7 @@ importers:
         specifier: workspace:^
         version: link:../dsh-ssh
 
-  packages/dsh-remote-panel:
+  packages/dsh/dsh-remote-panel:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: ~4.2.0-alpha.2
@@ -334,7 +334,7 @@ importers:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(supports-color@7.2.0))(yaml@2.9.1)
 
-  packages/dsh-ssh:
+  packages/dsh/dsh-ssh:
     dependencies:
       '@deepseek-ai/schemastery':
         specifier: ~3.20.0-alpha.2
@@ -1175,6 +1175,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
