@@ -6,8 +6,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type { SshEngine } from './engine.ts'
-import { hasClusterSelector } from './engine/cluster.ts'
+import { hasClusterSelector, type SshEngine } from '@zlink-cloudtech/ssh-core'
 import type { ClusterResult, ExecResult, SshAuthKind, SshHostSummary, TunnelInfo } from './protocol.ts'
 
 /** One text content block (the only render shape these tools emit). */

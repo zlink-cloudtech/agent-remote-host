@@ -1,6 +1,6 @@
 /**
- * Host config store: one JSON file (`$DSH_HOME/dsh-ssh.json`, defaulting
- * to `~/.dsh`) holding every
+ * Host config store: one JSON file (its path chosen by the app: the DSH
+ * plugin uses `$DSH_HOME/dsh-ssh.json`, the CLI its own data directory) holding every
  * SSH host entry, written atomically (tmp + rename). Also parses the user's
  * standard `~/.ssh/config` for one-shot import. Secrets (passwords,
  * passphrases) live in this user-owned file in plaintext — same trust model
@@ -12,17 +12,11 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { expandHome, writePrivateFileAtomic } from '@zlink-cloudtech/remote-core'
-import { dshHome } from './dsh-home.ts'
 import type { HostPayload, ImportResult, ImportSkipBlock, ImportSkipReason, SshHostEntry, SshHostSummary, SshKeyEntry, SshKeyPayload, SshKeySummary, SshPanelHostSummary } from './protocol.ts'
 import { readSshConfigBlocks } from './ssh-config.ts'
 
 /** File format version. */
 const FORMAT_VERSION = 1
-
-/** Store file location: $DSH_HOME/dsh-ssh.json (defaults to ~/.dsh). */
-export function storePath(): string {
-  return join(dshHome(), 'dsh-ssh.json')
-}
 
 /** The user's standard OpenSSH config path. */
 export function sshConfigPath(): string {
@@ -135,7 +129,7 @@ export function validateAlias(alias: string): string | undefined {
 }
 
 /**
- * The host store. Pure file I/O — no cordis dependency, unit-testable.
+ * The host store. Pure file I/O — no host-framework dependency, unit-testable.
  */
 export class HostStore {
   /** The JSON file path. */
@@ -144,11 +138,11 @@ export class HostStore {
   private readonly sshConfigOverride: string | undefined
 
   /**
-   * @param path - store file path (defaults to the standard location).
-   * @param sshConfigOverride - ssh config path override (tests only).
+   * @param path - store file path; the app picks it (core never chooses a data directory).
+   * @param sshConfigOverride - ssh config path override (tests and import from a custom file).
    */
-  constructor(path?: string, sshConfigOverride?: string) {
-    this.path = resolve(path ?? storePath())
+  constructor(path: string, sshConfigOverride?: string) {
+    this.path = resolve(path)
     this.sshConfigOverride = sshConfigOverride
   }
 

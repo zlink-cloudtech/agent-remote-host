@@ -16,9 +16,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Config, apply } from '../src/index.ts'
 import type { HostPayload } from '../src/protocol.ts'
 import { DSH_SSH_API_VERSION, DSH_SSH_SERVICE, type DshSshService } from '../src/service.ts'
-import { HostStore } from '../src/store.ts'
-import { TEST_PASSWORD, TEST_USER, TestSshServer } from './helpers/ssh-server.ts'
-import { TestSshd } from './helpers/sshd.ts'
+import { HostStore } from '@zlink-cloudtech/ssh-core'
+import { storePath } from '../src/store-path.ts'
+import { TEST_PASSWORD, TEST_USER, TestSshServer } from '../../../core/ssh-core/tests/helpers/ssh-server.ts'
+import { TestSshd } from '../../../core/ssh-core/tests/helpers/sshd.ts'
 
 /** The symbol the loader writes a volatile config value through. */
 const VOLATILE_WRITE = Symbol.for('cosmokit.volatile.write')
@@ -79,7 +80,7 @@ function useDshHome(): string {
  * @param payload - the entry to create.
  */
 function seedHost(payload: HostPayload): void {
-  new HostStore().create(payload)
+  new HostStore(storePath()).create(payload)
 }
 
 /**
@@ -284,7 +285,7 @@ describe('dshSsh service', () => {
     })
     // The store's own projection does carry the ProxyCommand text, so the
     // service face is what strips it rather than the file never holding it.
-    const store = new HostStore()
+    const store = new HostStore(storePath())
     const stored = store.list().map(entry => store.summarize(entry))
     expect(stored.some(host => host.proxyCommand?.includes('bastion-token-secret') === true)).toBe(true)
     const { record } = await mountBoth(root, { tools: [] })

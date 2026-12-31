@@ -13,9 +13,9 @@ import { join } from 'node:path'
 import { WebSocket } from 'ws'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeRoutes } from '../src/routes.ts'
-import { HostStore } from '../src/store.ts'
+import { HostStore } from '@zlink-cloudtech/ssh-core'
 import { SSH_API, type SshHostSummary } from '../src/protocol.ts'
-import { SshEngine, type PoolRecord, type ShellSession } from '../src/engine.ts'
+import { SshEngine, type PoolRecord, type ShellSession } from '@zlink-cloudtech/ssh-core'
 
 /** In-memory engine stub for route-level tests. */
 class StubEngine {

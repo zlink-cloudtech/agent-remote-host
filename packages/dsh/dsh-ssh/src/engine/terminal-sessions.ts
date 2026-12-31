@@ -11,8 +11,7 @@
 import { randomBytes } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import { WebSocket } from 'ws'
-import type { KeyboardInteractiveHandler } from './connection-pool.ts'
-import type { ShellSession } from './pty.ts'
+import type { KeyboardInteractiveHandler, ShellSession } from '@zlink-cloudtech/ssh-core'
 import type { TerminalServerFrame } from '../protocol.ts'
 
 /** Pause the shell when an attached socket's send buffer exceeds this… */

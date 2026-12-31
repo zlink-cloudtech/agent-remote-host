@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { SshEngine } from '../src/engine.ts'
+import type { SshEngine } from '@zlink-cloudtech/ssh-core'
 import type { ExecResult, SshHostSummary, TunnelInfo } from '../src/protocol.ts'
 import {
   sshClusterTool,

@@ -14,12 +14,11 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
-import { SshEngine } from './engine.ts'
-import { DEFAULT_CONNECT_TIMEOUT_MS } from './engine/connection-pool.ts'
+import { DEFAULT_CONNECT_TIMEOUT_MS, HostStore, SshEngine } from '@zlink-cloudtech/ssh-core'
 import { makeRoutes } from './routes.ts'
+import { storePath } from './store-path.ts'
 import type { SshHostSummary } from './protocol.ts'
 import { DSH_SSH_API_VERSION, DSH_SSH_SERVICE, type DshSshHost, type DshSshService } from './service.ts'
-import { HostStore } from './store.ts'
 import { sshClusterTool, sshDownloadTool, sshExecTool, sshListTool, sshTunnelTool, sshUploadTool } from './tools.ts'
 import { mountOnce } from './mount-once.ts'
 import { captureConnection } from './connection-trust.ts'
@@ -191,7 +190,7 @@ function createService(engine: SshEngine): DshSshService {
 export const apply = mountOnce('@zlink-cloudtech/dsh-ssh', applyImpl)
 
 function applyImpl(ctx: Context, config?: ResolvedConfig): void {
-  const store = new HostStore()
+  const store = new HostStore(storePath())
   const engine = new SshEngine(store, { connectTimeoutMs: readConfigField(config?.connectTimeoutMs, DEFAULT_CONNECT_TIMEOUT_MS) })
   ctx.effect(() => () => { engine.dispose() }, 'dsh-ssh: engine')
 

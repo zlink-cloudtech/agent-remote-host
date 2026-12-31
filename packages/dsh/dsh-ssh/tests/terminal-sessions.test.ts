@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WebSocket } from 'ws'
 import { TerminalSessionRegistry } from '../src/engine/terminal-sessions.ts'
-import type { ShellSession } from '../src/engine/pty.ts'
+import type { ShellSession } from '@zlink-cloudtech/ssh-core'
 
 /** Frames a socket received, in order. */
 type Sent = Array<Record<string, unknown>>
