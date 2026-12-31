@@ -15,8 +15,9 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync, renameSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { writePrivateFileAtomic } from '@zlink-cloudtech/remote-core'
 import type {
   KubeActivationEffector,
   KubeClusterPatch,
@@ -468,17 +469,8 @@ export class ClusterStore {
     if (loaded.version > STORE_VERSION) {
       throw new KubeError('E_INVALID_INPUT', `store version ${loaded.version} is newer than ${STORE_VERSION}; upgrade the plugin before writing`)
     }
-    const directory = dirname(this.path)
-    if (!existsSync(directory)) mkdirSync(directory, { recursive: true, mode: 0o700 })
     const next = { ...raw, version: STORE_VERSION, clusters }
-    const tmp = `${this.path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
-    try {
-      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
-      renameSync(tmp, this.path)
-    } catch (error) {
-      try { unlinkSync(tmp) } catch { /* best effort */ }
-      throw error
-    }
+    writePrivateFileAtomic(this.path, JSON.stringify(next, null, 2) + '\n')
     this.cache = undefined
   }
 }

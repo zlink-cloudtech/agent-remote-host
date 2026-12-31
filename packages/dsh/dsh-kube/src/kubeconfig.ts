@@ -18,7 +18,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { KubeFileSnapshot, KubeSnapshot, KubeWarning } from './protocol.ts'
-import { expandHome } from './dsh-home.ts'
+import { expandHome } from '@zlink-cloudtech/remote-core'
 import { KubeError } from './store.ts'
 
 /** Extensions a directory scan accepts as kubeconfig files. */

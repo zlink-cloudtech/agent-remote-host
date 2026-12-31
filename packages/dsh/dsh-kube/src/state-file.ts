@@ -6,9 +6,9 @@
  *
  * @module @zlink-cloudtech/dsh-kube/state-file
  */
-import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join } from 'node:path'
+import { readFileSync, unlinkSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
+import { writePrivateFileAtomic } from '@zlink-cloudtech/remote-core'
 import { dshHome } from './dsh-home.ts'
 import { assertExportableFiles } from './profile.ts'
 
@@ -35,16 +35,7 @@ export function readState(path: string): string | undefined {
 /** Atomically replace the state file with `files.join(delimiter)` (0600). */
 export function writeState(path: string, files: readonly string[]): void {
   assertExportableFiles(files)
-  const directory = dirname(path)
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
-  try {
-    writeFileSync(tmp, files.join(delimiter) + '\n', { encoding: 'utf8', mode: 0o600 })
-    renameSync(tmp, path)
-  } catch (error) {
-    try { unlinkSync(tmp) } catch { /* best effort */ }
-    throw error
-  }
+  writePrivateFileAtomic(path, files.join(delimiter) + '\n')
 }
 
 /** Remove the state file; a missing file is not an error. */

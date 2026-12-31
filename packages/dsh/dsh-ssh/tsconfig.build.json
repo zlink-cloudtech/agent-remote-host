@@ -7,7 +7,8 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "rootDir": "src",
-    "outDir": "lib/types"
+    "outDir": "lib/types",
+    "customConditions": []
   },
   "include": [
     "src/**/*.ts",

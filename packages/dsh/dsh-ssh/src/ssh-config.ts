@@ -16,8 +16,8 @@
  */
 
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
+import { expandHome } from '@zlink-cloudtech/remote-core'
 import type { ImportSkipBlock } from './protocol.ts'
 
 /** One parsed Host block. */
@@ -40,12 +40,6 @@ const MAX_INCLUDE_DEPTH = 16
 /** The only line shape ssh_config knows: `Keyword value...` (case-insensitive). */
 const LINE_RE = /^([A-Za-z0-9_-]+)\s+(.+)$/
 
-/** Expand a leading `~` the way OpenSSH does for user configuration files. */
-function expandTilde(path: string): string {
-  if (path === '~') return homedir()
-  if (path.startsWith('~/')) return join(homedir(), path.slice(2))
-  return path
-}
 
 /** Turn one glob segment into a matcher (`*` and `?` only). */
 function segmentMatcher(segment: string): RegExp {
@@ -73,7 +67,7 @@ function globSegments(prefix: string, segments: string[]): string[] {
 
 /** Resolve one Include pathname into the existing regular files it names. */
 function resolveInclude(spec: string, baseDir: string): string[] {
-  const expanded = expandTilde(spec)
+  const expanded = expandHome(spec)
   const full = isAbsolute(expanded) ? expanded : join(baseDir, expanded)
   if (!/[*?]/.test(full)) return existsSync(full) ? [full] : []
   const root = /^([A-Za-z]:[\\/]|[\\/])/.exec(full)?.[1] ?? ''

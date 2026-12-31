@@ -21,6 +21,9 @@
     "resolveJsonModule": true,
     "types": [
       "node"
+    ],
+    "customConditions": [
+      "source"
     ]
   },
   "include": [

@@ -15,7 +15,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, renameSync } from 'node:fs'
 import { access, mkdir, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, delimiter, dirname, join } from 'node:path'
-import { expandHome } from './dsh-home.ts'
+import { expandHome } from '@zlink-cloudtech/remote-core'
 import type { KubeFileSnapshot, KubeProfileInfo, KubeShellKind } from './protocol.ts'
 import { KubeError } from './store.ts'
 

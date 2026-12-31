@@ -50,6 +50,7 @@
     "test:watch": "node ../../../scripts/sync-shared.mjs && vitest"
   },
   "dependencies": {
+    "@zlink-cloudtech/remote-core": "workspace:^",
     "@deepseek-ai/schemastery": "~3.20.0-alpha.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",

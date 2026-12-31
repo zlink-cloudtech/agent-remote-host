@@ -22,7 +22,10 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "types": []
+    "types": [],
+    "customConditions": [
+      "source"
+    ]
   },
   "include": [
     "src/**/*.ts",

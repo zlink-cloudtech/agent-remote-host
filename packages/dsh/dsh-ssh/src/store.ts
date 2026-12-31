@@ -7,10 +7,11 @@
  * as ssh-skill's annotated ssh-config comments; document it, never log it.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
+import { expandHome, writePrivateFileAtomic } from '@zlink-cloudtech/remote-core'
 import { dshHome } from './dsh-home.ts'
 import type { HostPayload, ImportResult, ImportSkipBlock, ImportSkipReason, SshHostEntry, SshHostSummary, SshKeyEntry, SshKeyPayload, SshKeySummary, SshPanelHostSummary } from './protocol.ts'
 import { readSshConfigBlocks } from './ssh-config.ts'
@@ -583,18 +584,8 @@ export class HostStore {
   }
 
   private save(file: StoreFile): void {
-    const dir = dirname(this.path)
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const tmp = `${this.path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
-    // Secrets live in this file: keep it readable by the owner only. The
-    // tmp file carries the 0600 mode through the rename.
-    try {
-      writeFileSync(tmp, JSON.stringify(file, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
-      renameSync(tmp, this.path)
-    } catch (error) {
-      try { unlinkSync(tmp) } catch { /* best effort */ }
-      throw error
-    }
+    // Secrets live in this file: keep it readable by the owner only.
+    writePrivateFileAtomic(this.path, JSON.stringify(file, null, 2) + '\n')
     this.cache = undefined
   }
 }
@@ -657,9 +648,5 @@ function requiredKeyPath(value: string | undefined): string {
   return path
 }
 
-/** Expand a leading `~` in a filesystem path. */
-export function expandHome(path: string): string {
-  if (path === '~') return homedir()
-  if (path.startsWith('~/')) return join(homedir(), path.slice(2))
-  return path
-}
+/** Expand a leading `~` in a filesystem path (re-exported for the engine modules). */
+export { expandHome }
