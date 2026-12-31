@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已实现（分支 `refactor/core-app-layering`，未提 PR） |
+| 状态 | 已实现（PR #8，分支 `refactor/core-app-layering`；用户手工验收通过） |
 | 日期 | 2026-12-31 |
 | 需求 | 见本文件；设计见 [plan](./2026-12-21-plan-core-app-layering.md) |
 | 范围 | SSH / K8s 领域逻辑抽成与 DSH 无关的 core 包；现有插件改为 core 之上的 DSH 应用；新增 npm 命令行应用 `remote-host`；分层目录与机检守卫 |

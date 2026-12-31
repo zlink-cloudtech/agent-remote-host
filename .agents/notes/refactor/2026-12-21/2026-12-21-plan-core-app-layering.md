@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已实现（分支 `refactor/core-app-layering`，未提 PR） |
+| 状态 | 已实现（PR #8，分支 `refactor/core-app-layering`；用户手工验收通过） |
 | 日期 | 2026-12-31 |
 | 需求 | [PRD](./2026-12-21-prd-core-app-layering.md) |
 | 范围 | 见 PRD |
