@@ -83,4 +83,16 @@ packages/cli/remote-host  context.ts → ~/.remote-host; ssh / kube commands; ex
 
 ## dev 实例自验
 
-见提交说明与交付报告。
+一次性 `DSH_HOME=<repo>/.dsh-dev-core-app-layering`，`dsh web --no-open --port 3197`（DSH
+0.3.0-rc.3），`link:` 挂 `packages/dsh/dsh-remote`，启动前 `env -u KUBECONFIG`：
+
+- 宿主半区：`POST /api/dsh-ssh/hosts` 写入 `$DSH_HOME/dsh-ssh.json`（0600）；`POST /api/dsh-kube/clusters`
+  写入 `$DSH_HOME/dsh-kube.json`（0600）；`activate` 写 `$DSH_HOME/dsh-kube.active`（历史文件名不变）；
+  `contexts` 返回合并视图；`use-context` 把 `current-context` 从 a 切到 b，并在 `kube-backups/<id>/`
+  留下一份备份；对不可达主机 `exec` 返回连接错误。
+- 客户端半区：boot 载荷登记三个 client 入口，三份 `client.js` 均 200，且不含 ssh2 / core 符号；
+  headless Chrome 截图显示侧边栏只有一个「远程」入口（壳合并了 SSH 与 K8s），日志无报错。
+- 卸载：`dsh plugin remove` 后重启，`/api/dsh-ssh/*`、`/api/dsh-kube/*` 不再注册，boot 载荷不再含
+  插件入口；重新安装后数据仍在。
+- 未覆盖：真实 SSH 主机的 Web 终端与 SFTP 交互（由 core 与插件的单测、真实 sshd 用例覆盖），
+  面板内逐项点击。
