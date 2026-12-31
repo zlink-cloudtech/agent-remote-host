@@ -78,9 +78,10 @@ export async function main(argv: readonly string[], io: CliIo, version: string):
     const group = argv[index]
     const command = argv[index + 1]
     const tokens = argv.slice(index + 2)
-    // Help is recognised only before or as the command, so `ssh exec web ls -h`
-    // still passes -h to the remote command.
-    const wantsHelp = values.help === true || command === '--help' || command === '-h'
+    // Help is recognised only before the command, as the command, or right after
+    // it, so `ssh exec web ls -h` still passes -h to the remote command.
+    const isHelp = (token: string | undefined): boolean => token === '--help' || token === '-h'
+    const wantsHelp = values.help === true || isHelp(command) || isHelp(tokens[0])
     if (group === undefined) {
       if (wantsHelp) {
         io.stdout(USAGE)

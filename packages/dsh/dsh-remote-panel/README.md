@@ -62,10 +62,10 @@ at once, or this package alone:
 ```sh
 ### Aggregate (recommended): shell + SSH + K8s in one install
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 
 ### This package alone
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote-panel
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote-panel
 ```
 
 The two installs may coexist: the aggregate inserts namespaced row ids (`remote-*`) and a

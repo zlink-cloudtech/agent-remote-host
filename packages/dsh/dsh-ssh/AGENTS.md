@@ -3,6 +3,18 @@
 dsh Web GUI 的远程 SSH 运维插件：Host 进程内的持久 ssh2 连接池 + Web GUI 主机
 管理面板 / Web 终端 / 文件传输 / 端口转发 / 集群执行，外加 Agent 工具。
 
+## 与 ssh-core 的分工
+
+- 引擎（连接池、ProxyJump / ProxyCommand、exec、PTY、SFTP、隧道、集群）、主机存储与
+  `~/.ssh/config` 解析都在 `packages/core/ssh-core`，本包以包名 `@zlink-cloudtech/ssh-core`
+  依赖它；下文的引擎与存储规则同样适用于 core，改动先落 core，本包只做接入。
+- 本包只留 DSH 适配：`src/index.ts`（生命周期与 `sync()`）、`src/routes.ts`、`src/tools.ts`、
+  `src/service.ts`、`src/engine/terminal-sessions.ts`（Web 终端会话表，依赖 `ws`）、
+  `src/store-path.ts`（`$DSH_HOME/dsh-ssh.json`）与 client 半区。
+- `src/protocol.ts` 只放路由常量与终端帧；领域类型从 `@zlink-cloudtech/ssh-core/protocol`
+  类型转出，client 代码的 import 路径不变，构建出的 `lib/client.js` 不含 ssh2 与 core 代码。
+- 测试复用 core 的 `tests/helpers/`（内嵌 ssh2 Server、真实 sshd），只能从 `tests/` 相对引用。
+
 ## 安全模型（本包最重的纪律）
 
 - 主机配置存 `~/.dsh/dsh-ssh.json`（目录 0700、文件 0600，原子写入）；密码 /
@@ -126,7 +138,8 @@ dsh Web GUI 的远程 SSH 运维插件：Host 进程内的持久 ssh2 连接池 
 ## 提交前检查
 
 ```sh
-pnpm --filter @zlink-cloudtech/dsh-ssh test   # store + 引擎单测（内嵌 ssh2 Server + 真实 sshd）
+pnpm --filter @zlink-cloudtech/ssh-core test  # store + 引擎单测（内嵌 ssh2 Server + 真实 sshd）
+pnpm --filter @zlink-cloudtech/dsh-ssh test   # 路由 / 工具 / 服务面 / 终端会话 / 面板
 pnpm run typecheck
 pnpm run build
 ```

@@ -22,14 +22,24 @@ tunnels, cluster execution) and a **K8s** tab (register kubeconfigs, activate on
 context safely). Each capability is an independently installable package, and nothing here patches DSH
 core source code.
 
+The same SSH and Kubernetes engines also ship as host-independent **core** packages and power a standalone
+command-line app, [`remote-host`](packages/cli/remote-host), which needs no DSH.
+
 ## Packages
+
+The repository has three layers: **core** packages hold the domain logic and know nothing about DSH;
+**DSH plugins** and the **CLI** are apps built on them.
 
 | Package | Role |
 | --- | --- |
-| [`@zlink-cloudtech/dsh-remote`](packages/dsh-remote) | Aggregate bundle: installs the shell plus SSH and Kubernetes in one command. It has no runtime logic of its own — one patch and three dependencies |
-| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh-remote-panel) | The shell: the `Remote` sidebar entry and the first-level `SSH \| K8s` tab bar. Capabilities contribute their pages through the client service `remoteShell` |
-| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | SSH: host store, persistent connection pool, xterm.js terminal, SFTP transfer, port-forwarding tunnels, cluster execution and six `ssh_*` agent tools |
-| [`@zlink-cloudtech/dsh-kube`](packages/dsh-kube) | Kubernetes: kubeconfig cluster registry, terminal activation, merged `current-context` view, fidelity context switch with backup, verification and undo, plus the read-only `kube_list_contexts` tool |
+| [`@zlink-cloudtech/ssh-core`](packages/core/ssh-core) | Core: SSH host store, connection pool, exec, PTY, SFTP, tunnels and cluster execution |
+| [`@zlink-cloudtech/kube-core`](packages/core/kube-core) | Core: kubeconfig cluster registry, merged view, guarded context switch and activation |
+| [`@zlink-cloudtech/remote-core`](packages/core/remote-core) | Core: owner-only atomic file writes and `~` expansion shared by the cores and apps |
+| [`@zlink-cloudtech/dsh-remote`](packages/dsh/dsh-remote) | Aggregate bundle: installs the shell plus SSH and Kubernetes in one command. It has no runtime logic of its own — one patch and three dependencies |
+| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh/dsh-remote-panel) | The shell: the `Remote` sidebar entry and the first-level `SSH \| K8s` tab bar. Capabilities contribute their pages through the client service `remoteShell` |
+| [`@zlink-cloudtech/dsh-ssh`](packages/dsh/dsh-ssh) | SSH: host store, persistent connection pool, xterm.js terminal, SFTP transfer, port-forwarding tunnels, cluster execution and six `ssh_*` agent tools |
+| [`@zlink-cloudtech/dsh-kube`](packages/dsh/dsh-kube) | Kubernetes: kubeconfig cluster registry, terminal activation, merged `current-context` view, fidelity context switch with backup, verification and undo, plus the read-only `kube_list_contexts` tool |
+| [`@zlink-cloudtech/remote-host`](packages/cli/remote-host) | CLI: `remote-host ssh …` and `remote-host kube …` over the same cores, with its own data directory |
 
 Version is single-sourced from [`VERSION`](VERSION); every `package.json` must match it, enforced by
 `pnpm version:check`.
@@ -55,7 +65,7 @@ From a local checkout:
 
 ```sh
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 ```
 
 Restart `dsh web`: the sidebar shows a single **Remote** entry with the `SSH` and `K8s` tabs. Remove the
@@ -74,8 +84,8 @@ dsh plugin --profile web remove @zlink-cloudtech/dsh-remote
 Each capability package can still be installed on its own, and may coexist with the aggregate bundle:
 
 ```sh
-dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
-dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-ssh
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-kube
 ```
 
 A capability keeps its own sidebar entry until the shell is installed; the shell then merges it into the
@@ -95,7 +105,7 @@ instance per package — so no route, tool, settings namespace or prompt section
 | Cluster execution | One command across many hosts, filtered by alias / environment / tag, default concurrency 8 |
 | Agent tools | `ssh_list`, `ssh_exec`, `ssh_upload`, `ssh_download`, `ssh_tunnel`, `ssh_cluster`; the GUI and the Agent share one host configuration |
 
-Details: [`packages/dsh-ssh/README.md`](packages/dsh-ssh/README.md).
+Details: [`packages/dsh/dsh-ssh/README.md`](packages/dsh/dsh-ssh/README.md).
 
 ## Kubernetes capability
 
@@ -108,18 +118,37 @@ Details: [`packages/dsh-ssh/README.md`](packages/dsh-ssh/README.md).
 | Agent tool | `kube_list_contexts` is read-only. No tool creates clusters or switches contexts — those stay human actions in the GUI |
 
 The plugin never contacts a cluster API: it only reads and edits kubeconfig files through `kubectl config`.
-Details: [`packages/dsh-kube/README.md`](packages/dsh-kube/README.md).
+Details: [`packages/dsh/dsh-kube/README.md`](packages/dsh/dsh-kube/README.md).
+
+## Command line
+
+```sh
+npm install -g @zlink-cloudtech/remote-host
+remote-host ssh import                       # Host blocks from ~/.ssh/config
+remote-host ssh exec web uptime              # exits with the remote exit code
+remote-host ssh cluster --env staging df -h
+eval "$(remote-host kube activate prod)"
+remote-host kube use staging
+```
+
+The CLI keeps its data in `~/.remote-host` (or `--home` / `$REMOTE_HOST_HOME`) and never touches
+`$DSH_HOME`. It covers execution and read-only commands plus `ssh import`; hosts and clusters are edited
+in its JSON files. Details: [`packages/cli/remote-host/README.md`](packages/cli/remote-host/README.md).
 
 ## How it works
 
-- **One capability, one package.** Every capability package ships a host half (Node: engine, routes, tools, cordis
-  service) and a client half (GUI panel, locale, settings binding). Capabilities never import each other;
-  runtime reuse goes through the `dshSsh` / `dshKube` services, and the shell is only navigation.
+- **Core and apps.** Engines and stores live in `packages/core/*` with no DSH dependency; every file
+  location comes from the app. DSH plugins (`packages/dsh/*`) and the CLI (`packages/cli/*`) are thin apps on
+  top. `pnpm check:layers` enforces the direction: cores depend on nothing app-level, the CLI depends on cores
+  only, and capabilities never depend on each other.
+- **One capability, one plugin.** Every capability plugin ships a host half (Node: routes, tools, cordis
+  service over its core) and a client half (GUI panel, locale, settings binding). Plugins never import each
+  other; runtime reuse goes through the `dshSsh` / `dshKube` services, and the shell is only navigation.
 - **The shell stays optional.** A capability registers its own sidebar entry first and stands it down when
   `remoteShell` appears; unloading the shell restores it. Registration failures only log a warning — they
   never throw and take the GUI down.
-- **Shared plumbing is generated.** Credential stores, loopback / connection admission, output truncation,
-  the panel contract and telemetry live in [`shared/`](shared). `scripts/sync-shared.mjs` generates copies
+- **DSH plumbing is generated.** Loopback / connection admission, HTTP bodies, the mount guard, the panel
+  contract and telemetry live in [`shared/`](shared). `scripts/sync-shared.mjs` generates copies
   into each package before build / typecheck / test; the copies are ignored by git and rebuilt as needed.
 - **One lifecycle.** The master switch, routes, tools, prompt section and published service are mounted and
   withdrawn together in `sync()`, so disabling the plugin releases every dependent's inject scope.
@@ -128,12 +157,19 @@ Details: [`packages/dsh-kube/README.md`](packages/dsh-kube/README.md).
 
 ```text
 packages/
-  dsh-remote/         aggregate bundle (one patch + three dependencies, no runtime logic)
-  dsh-remote-panel/   remote shell (sidebar entry + tabs)
-  dsh-ssh/            SSH capability (host + client halves)
-  dsh-kube/           Kubernetes capability (host + client halves)
-shared/               Host plumbing and the client build preset (single source of truth)
-scripts/              sync-shared, version, bundle checks
+  core/
+    remote-core/      domain-free plumbing (private atomic writes, ~ expansion)
+    ssh-core/         SSH engine and host store
+    kube-core/        kubeconfig context engine and cluster registry
+  dsh/
+    dsh-remote/       aggregate bundle (one patch + three dependencies, no runtime logic)
+    dsh-remote-panel/ remote shell (sidebar entry + tabs)
+    dsh-ssh/          SSH plugin (host + client halves over ssh-core)
+    dsh-kube/         Kubernetes plugin (host + client halves over kube-core)
+  cli/
+    remote-host/      the remote-host command-line app
+shared/               DSH plugin plumbing and the client build preset (single source of truth)
+scripts/              sync-shared, version, bundle and layer checks
 .agents/notes/        PRDs and design records for features
 ```
 
@@ -141,16 +177,17 @@ scripts/              sync-shared, version, bundle checks
 
 ```sh
 pnpm install
-pnpm lint                # typecheck + generated-copy / version / bundle consistency (CI lint job)
+pnpm lint                # typecheck + generated-copy / version / bundle / layer checks (CI lint job)
 pnpm -r typecheck
 pnpm -r test
 pnpm build               # whole-repo sync-shared, then pnpm -r build
 pnpm sync-shared:check   # generated copies match shared/ and are git-ignored
 pnpm version:check       # every package version matches VERSION
 pnpm check:bundle        # aggregate dependencies / row ids / engines are aligned
+pnpm check:layers        # core / dsh / cli dependency and import direction
 ```
 
-Single package: `pnpm --filter @zlink-cloudtech/dsh-ssh <test|typecheck|build>`. Edit shared logic only in
+Single package: `pnpm --filter @zlink-cloudtech/<package> <test|typecheck|build>`. Edit shared logic only in
 `shared/`, then rebuild; never edit or commit the generated copies.
 
 > [!NOTE]
@@ -201,8 +238,8 @@ creates a GitHub Release. Pull requests and `main` pushes run lint → build →
 - Rebuilding a plugin only refreshes the browser half; restart `dsh web` to load host-half changes.
 - A `link:` install needs the checkout prepared with `pnpm install && pnpm -r build`; the aggregate bundle
   resolves its capabilities from its own directory.
-- Publishing to npm requires all four packages to be published; `workspace:^` ranges are rewritten by
-  `pnpm publish`.
+- Publishing to npm requires every workspace package to be published (the plugins depend on the cores);
+  `workspace:^` ranges are rewritten by `pnpm publish`.
 - The K8s tab needs `kubectl`, never auto-discovers `~/.kube/config`, and deliberately cannot browse or
   operate cluster resources.
 - The K8s terminal hook targets one startup file at a time (zsh / bash / fish); Windows and PowerShell only
@@ -210,8 +247,10 @@ creates a GitHub Release. Pull requests and `main` pushes run lint → build →
 
 ## Documentation
 
-- Package READMEs: [SSH](packages/dsh-ssh/README.md), [Kubernetes](packages/dsh-kube/README.md),
-  [shell](packages/dsh-remote-panel/README.md), [aggregate bundle](packages/dsh-remote/README.md)
+- Package READMEs: [SSH](packages/dsh/dsh-ssh/README.md), [Kubernetes](packages/dsh/dsh-kube/README.md),
+  [shell](packages/dsh/dsh-remote-panel/README.md), [aggregate bundle](packages/dsh/dsh-remote/README.md),
+  [CLI](packages/cli/remote-host/README.md), [ssh-core](packages/core/ssh-core/README.md),
+  [kube-core](packages/core/kube-core/README.md), [remote-core](packages/core/remote-core/README.md)
 - Repository conventions and architecture invariants: [AGENTS.md](AGENTS.md)
 - Feature requirements and design records: [.agents/notes/](.agents/notes/)
 

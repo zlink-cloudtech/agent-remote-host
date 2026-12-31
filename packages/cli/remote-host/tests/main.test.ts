@@ -12,6 +12,9 @@ describe('remote-host entry', () => {
   it('prints group help and the version', async () => {
     expect((await run(['ssh', '--help'])).stdout).toContain('Usage: remote-host ssh')
     expect((await run(['kube'])).code).toBe(2)
+    const sub = await run(['ssh', 'exec', '--help'])
+    expect(sub.code).toBe(0)
+    expect(sub.stdout).toContain('Usage: remote-host ssh')
     expect((await run(['--version'])).stdout).toBe('9.9.9\n')
   })
 

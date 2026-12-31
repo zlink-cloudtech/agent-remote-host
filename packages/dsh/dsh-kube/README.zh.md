@@ -108,10 +108,10 @@ DSH agent 的 bash 工具执行的是 `bash -c`：既不是交互 shell 也不�
 ```sh
 ### 聚合包（推荐）：壳 + SSH + K8s 一次装齐
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 
 ### 只装本包
-dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-kube
 ```
 
 重启 `dsh web`，远程面板里出现 `K8s` 标签。同时安装

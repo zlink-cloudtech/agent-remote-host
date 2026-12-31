@@ -20,14 +20,23 @@ Agent 共用同一套远端操作面。装一个聚合包，侧边栏就只有�
 **SSH**（主机管理、持久连接、浏览器终端、文件传输、隧道、集群执行）与 **K8s**（登记 kubeconfig、
 激活一个集群、安全切换 context）。每个能力都是可单独安装的包，且全程不修改 DSH 官方源码。
 
+同一套 SSH 与 Kubernetes 引擎也以与宿主无关的 **core** 包发布，并支撑一个不需要 DSH 的独立命令行应用
+[`remote-host`](packages/cli/remote-host)。
+
 ## 包
+
+仓库分三层：**core** 包承载领域逻辑，不认识 DSH；**DSH 插件**与 **CLI** 是建在 core 之上的应用。
 
 | 包 | 角色 |
 | --- | --- |
-| [`@zlink-cloudtech/dsh-remote`](packages/dsh-remote) | 聚合包：一次装齐壳、SSH 与 Kubernetes。它自身没有运行时逻辑——一份 patch 加三个依赖 |
-| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh-remote-panel) | UI 壳：`远程` 侧边栏入口与一级 `SSH \| K8s` 标签栏；能力包通过客户端服务 `remoteShell` 贡献页面 |
-| [`@zlink-cloudtech/dsh-ssh`](packages/dsh-ssh) | SSH：主机存储、持久连接池、xterm.js 终端、SFTP 传输、端口转发隧道、集群执行与六个 `ssh_*` Agent 工具 |
-| [`@zlink-cloudtech/dsh-kube`](packages/dsh-kube) | Kubernetes：kubeconfig 集群登记、终端激活、合并后的 `current-context` 视图、带备份 / 校验 / 撤销的保真切换，以及只读的 `kube_list_contexts` 工具 |
+| [`@zlink-cloudtech/ssh-core`](packages/core/ssh-core) | core：SSH 主机存储、连接池、exec、PTY、SFTP、隧道与集群执行 |
+| [`@zlink-cloudtech/kube-core`](packages/core/kube-core) | core：kubeconfig 集群登记、合并视图、受保护的 context 切换与激活 |
+| [`@zlink-cloudtech/remote-core`](packages/core/remote-core) | core：各 core 与应用共用的私有文件原子写与 `~` 展开 |
+| [`@zlink-cloudtech/dsh-remote`](packages/dsh/dsh-remote) | 聚合包：一次装齐壳、SSH 与 Kubernetes。它自身没有运行时逻辑——一份 patch 加三个依赖 |
+| [`@zlink-cloudtech/dsh-remote-panel`](packages/dsh/dsh-remote-panel) | UI 壳：`远程` 侧边栏入口与一级 `SSH \| K8s` 标签栏；能力包通过客户端服务 `remoteShell` 贡献页面 |
+| [`@zlink-cloudtech/dsh-ssh`](packages/dsh/dsh-ssh) | SSH：主机存储、持久连接池、xterm.js 终端、SFTP 传输、端口转发隧道、集群执行与六个 `ssh_*` Agent 工具 |
+| [`@zlink-cloudtech/dsh-kube`](packages/dsh/dsh-kube) | Kubernetes：kubeconfig 集群登记、终端激活、合并后的 `current-context` 视图、带备份 / 校验 / 撤销的保真切换，以及只读的 `kube_list_contexts` 工具 |
+| [`@zlink-cloudtech/remote-host`](packages/cli/remote-host) | CLI：基于同一套 core 的 `remote-host ssh …` 与 `remote-host kube …`，数据目录独立 |
 
 版本以根目录 [`VERSION`](VERSION) 为唯一来源，各 `package.json` 必须与它一致，由
 `pnpm version:check` 校验。
@@ -53,7 +62,7 @@ dsh plugin --profile web add @zlink-cloudtech/dsh-remote@latest
 
 ```sh
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 ```
 
 重启 `dsh web`：侧边栏只显示一个 **远程** 入口，一级标签为 `SSH` 与 `K8s`。整体卸载：
@@ -71,8 +80,8 @@ dsh plugin --profile web remove @zlink-cloudtech/dsh-remote
 每个能力包仍可独立安装，也可以与聚合包共存：
 
 ```sh
-dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
-dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-ssh
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-kube
 ```
 
 只装能力包时，它保留自己的侧边栏入口；装上壳后自动合并到 **远程** 入口，壳卸载时各自恢复。
@@ -91,7 +100,7 @@ dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
 | 集群执行 | 一条命令并发跑多台主机，按别名 / 环境 / 标签过滤，默认并发 8 |
 | Agent 工具 | `ssh_list`、`ssh_exec`、`ssh_upload`、`ssh_download`、`ssh_tunnel`、`ssh_cluster`；GUI 与 Agent 共享同一份主机配置 |
 
-细节见 [`packages/dsh-ssh/README.zh.md`](packages/dsh-ssh/README.zh.md)。
+细节见 [`packages/dsh/dsh-ssh/README.zh.md`](packages/dsh/dsh-ssh/README.zh.md)。
 
 ## Kubernetes 能力
 
@@ -104,16 +113,34 @@ dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
 | Agent 工具 | `kube_list_contexts` 只读；没有创建集群或切换 context 的工具，切换只留在 GUI 由人操作 |
 
 插件不访问集群 API：读取与切换都只走 `kubectl config`。
-细节见 [`packages/dsh-kube/README.zh.md`](packages/dsh-kube/README.zh.md)。
+细节见 [`packages/dsh/dsh-kube/README.zh.md`](packages/dsh/dsh-kube/README.zh.md)。
+
+## 命令行
+
+```sh
+npm install -g @zlink-cloudtech/remote-host
+remote-host ssh import                       # 从 ~/.ssh/config 导入 Host 块
+remote-host ssh exec web uptime              # 以远端退出码退出
+remote-host ssh cluster --env staging df -h
+eval "$(remote-host kube activate prod)"
+remote-host kube use staging
+```
+
+CLI 的数据放在 `~/.remote-host`（或 `--home` / `$REMOTE_HOST_HOME`），从不触碰 `$DSH_HOME`。它覆盖
+执行与只读类命令以及 `ssh import`；主机与集群在它的 JSON 文件里编辑。细节见
+[`packages/cli/remote-host/README.zh.md`](packages/cli/remote-host/README.zh.md)。
 
 ## 工作原理
 
-- **一个能力一个包。** 每个能力包都有宿主半区（Node：引擎、路由、工具、cordis 服务）与客户端半区
-  （GUI 面板、locale、设置绑定）。能力包之间禁止互相 import：运行期复用走 `dshSsh` / `dshKube`
-  服务，壳只负责导航。
+- **core 与应用。** 引擎与存储在 `packages/core/*`，不依赖 DSH，所有文件位置由应用传入。DSH 插件
+  （`packages/dsh/*`）与 CLI（`packages/cli/*`）是其上的薄应用。`pnpm check:layers` 机检依赖方向：
+  core 不依赖任何应用层，CLI 只依赖 core，能力之间互不依赖。
+- **一个能力一个插件。** 每个能力插件都有宿主半区（Node：基于 core 的路由、工具、cordis 服务）与
+  客户端半区（GUI 面板、locale、设置绑定）。插件之间禁止互相 import：运行期复用走 `dshSsh` /
+  `dshKube` 服务，壳只负责导航。
 - **壳保持可选。** 能力包先注册自己的侧边栏入口，`remoteShell` 出现时再撤下；壳卸载时恢复。注册
   失败只记 `console.warn`，绝不 throw 拖垮 GUI 启动。
-- **共享设施由脚本生成。** 凭据存储、loopback / connection 准入、输出截断、面板契约与遥测都在
+- **DSH 共享设施由脚本生成。** loopback / connection 准入、HTTP body、挂载守卫、面板契约与遥测都在
   [`shared/`](shared)；`scripts/sync-shared.mjs` 在 build / typecheck / test 前生成到各包，生成副本
   被 git 忽略并按需重建。
 - **单一生命周期。** 总开关、路由、工具、提示词段与服务面都在 `sync()` 里同批挂载、同批撤走，
@@ -123,12 +150,19 @@ dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
 
 ```text
 packages/
-  dsh-remote/        聚合 bundle（一份 patch + 三个依赖，无运行时逻辑）
-  dsh-remote-panel/  远程 UI 壳（侧边栏入口 + 一级标签）
-  dsh-ssh/           SSH 能力包（host / client 双半区）
-  dsh-kube/          Kubernetes 能力包（host / client 双半区）
-shared/              Host 侧共享源码与 client 构建预设（唯一事实源）
-scripts/             sync-shared、版本与 bundle 校验脚本
+  core/
+    remote-core/       领域无关设施（私有文件原子写、~ 展开）
+    ssh-core/          SSH 引擎与主机存储
+    kube-core/         kubeconfig context 引擎与集群登记
+  dsh/
+    dsh-remote/        聚合 bundle（一份 patch + 三个依赖，无运行时逻辑）
+    dsh-remote-panel/  远程 UI 壳（侧边栏入口 + 一级标签）
+    dsh-ssh/           SSH 插件（基于 ssh-core 的 host / client 双半区）
+    dsh-kube/          Kubernetes 插件（基于 kube-core 的 host / client 双半区）
+  cli/
+    remote-host/       remote-host 命令行应用
+shared/              DSH 插件共享源码与 client 构建预设（唯一事实源）
+scripts/             sync-shared、版本、bundle 与分层校验脚本
 .agents/notes/       需求 PRD 与设计记录
 ```
 
@@ -136,16 +170,17 @@ scripts/             sync-shared、版本与 bundle 校验脚本
 
 ```sh
 pnpm install
-pnpm lint                # typecheck + 生成副本 / 版本 / bundle 一致性（CI 的 lint job）
+pnpm lint                # typecheck + 生成副本 / 版本 / bundle / 分层校验（CI 的 lint job）
 pnpm -r typecheck
 pnpm -r test
 pnpm build               # 先整仓 sync-shared，再 pnpm -r build
 pnpm sync-shared:check   # 生成副本与 shared/ 一致，且均被 git 忽略
 pnpm version:check       # 各包版本与 VERSION 一致
 pnpm check:bundle        # 聚合包的依赖 / row id / engines 对齐
+pnpm check:layers        # core / dsh / cli 的依赖与 import 方向
 ```
 
-单包跑：`pnpm --filter @zlink-cloudtech/dsh-ssh <test|typecheck|build>`。共享逻辑只改
+单包跑：`pnpm --filter @zlink-cloudtech/<包名> <test|typecheck|build>`。共享逻辑只改
 `shared/` 后重跑构建，绝不手改或提交生成副本。
 
 > [!NOTE]
@@ -188,15 +223,17 @@ PR 与 main push 由 CI 依次执行 lint → build → test。
 
 - 重建插件只刷新浏览器半区；宿主半区改动需要重启 `dsh web` 才生效。
 - `link:` 安装要求仓库已执行 `pnpm install && pnpm -r build`；聚合包从自身目录解析能力包。
-- npm 分发需要四个包都已发布；`workspace:^` 范围由 `pnpm publish` 改写。
+- npm 分发需要工作区里所有包都已发布（插件依赖 core）；`workspace:^` 范围由 `pnpm publish` 改写。
 - K8s 标签需要 `kubectl`，不自动发现 `~/.kube/config`，并且刻意不浏览或操作集群资源。
 - K8s 终端钩子一次只作用于一个启动文件（zsh / bash / fish）；Windows / PowerShell 只有宿主环境
   投影。
 
 ## 文档
 
-- 各包 README：[SSH](packages/dsh-ssh/README.zh.md)、[Kubernetes](packages/dsh-kube/README.zh.md)、
-  [UI 壳](packages/dsh-remote-panel/README.zh.md)、[聚合包](packages/dsh-remote/README.zh.md)
+- 各包 README：[SSH](packages/dsh/dsh-ssh/README.zh.md)、[Kubernetes](packages/dsh/dsh-kube/README.zh.md)、
+  [UI 壳](packages/dsh/dsh-remote-panel/README.zh.md)、[聚合包](packages/dsh/dsh-remote/README.zh.md)、
+  [CLI](packages/cli/remote-host/README.zh.md)、[ssh-core](packages/core/ssh-core/README.zh.md)、
+  [kube-core](packages/core/kube-core/README.zh.md)、[remote-core](packages/core/remote-core/README.zh.md)
 - 仓库约定与架构不变量：[AGENTS.md](AGENTS.md)
 - 需求与设计记录：[.agents/notes/](.agents/notes/)
 

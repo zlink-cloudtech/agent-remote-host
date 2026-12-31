@@ -25,7 +25,7 @@
 
 ```sh
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 ```
 
 然后重启 `dsh web`：侧边栏是统一的「远程」入口，一级标签为 `SSH` 与 `K8s`。卸载时三行与

@@ -27,7 +27,7 @@ linked package's own dependencies:
 
 ```sh
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 ```
 
 Then restart `dsh web`: the sidebar shows the single **Remote** entry with the `SSH` and `K8s`

@@ -4,6 +4,19 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
 经确认把当前 context 切到另一个。集群内部的一切操作（资源浏览、日志、exec、apply manifest、
 扩缩容）都**不在**本插件范围内。
 
+## 与 kube-core 的分工
+
+- 登记存储、kubeconfig 合并读取、kubectl 调用、保真写入与备份回滚、激活（状态文件、宿主环境
+  投影、shell 钩子）都在 `packages/core/kube-core`，本包以包名 `@zlink-cloudtech/kube-core`
+  依赖它；下文的写入不变量、激活与秘密规则同样约束 core，改动先落 core，本包只做接入。
+- 本包只留 DSH 适配：`src/index.ts`、`src/routes.ts`、`src/tools.ts`、`src/service.ts`、
+  `src/data-paths.ts` 与 client 半区。`data-paths.ts` 把 `dataDir` 设为 `$DSH_HOME`，并沿用
+  历史文件名 `dsh-kube.json` / `dsh-kube.active` / `kube-backups/` / `kube-profile-backups/`，
+  已安装的 shell 钩子继续读同一个状态文件，不得改名。
+- core 的 `exportToHost` 默认关闭；本包必须把配置值（默认开）显式传给 `KubeEngine`。
+- `src/protocol.ts` 只放 `KUBE_API` 路由常量；领域类型从 `@zlink-cloudtech/kube-core/protocol`
+  类型转出。假 kubectl 夹具在 core 的 `tests/helpers/fake-kubectl.ts`。
+
 ## 唯一事实来源
 
 - kubeconfig 文件是唯一事实来源。插件只登记**路径**，不复制、不合并、不写回其它字段。
@@ -111,6 +124,7 @@ Kubernetes **context 级**管理插件：登记 kubeconfig 路径、读合并视
 ## 提交前检查
 
 ```sh
+pnpm --filter @zlink-cloudtech/kube-core test
 pnpm --filter @zlink-cloudtech/dsh-kube test
 pnpm --filter @zlink-cloudtech/dsh-kube typecheck
 pnpm --filter @zlink-cloudtech/dsh-kube build

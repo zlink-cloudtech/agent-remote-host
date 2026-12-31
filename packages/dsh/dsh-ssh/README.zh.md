@@ -68,14 +68,14 @@
 ```sh
 ### 聚合包（推荐）：壳 + SSH + K8s 一次装齐
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 
 ### 从 npm 安装
 dsh plugin --profile web add @zlink-cloudtech/dsh-ssh@latest
 
 ### 从仓库安装（开发调试）
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-ssh
 ```
 
 安装后**重启 `dsh web`**。与 `@zlink-cloudtech/dsh-remote-panel` 一起安装时，本面板成为共享「远程」入口下的 `SSH` 一级标签；单独安装时仍保留自带的「SSH」侧边栏入口。聚合包与单装可以共存：row id 不同，每个包只挂一份实例。Agent 提示词中自动出现插件说明。
@@ -93,7 +93,8 @@ dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
 
 ```sh
 pnpm install --filter @zlink-cloudtech/dsh-ssh...
-pnpm --filter @zlink-cloudtech/dsh-ssh test    # 单测：store + 引擎（内嵌 ssh2 Server + 真实 sshd）
+pnpm --filter @zlink-cloudtech/ssh-core test   # 引擎 + store（内嵌 ssh2 Server + 真实 sshd），位于 packages/core/ssh-core
+pnpm --filter @zlink-cloudtech/dsh-ssh test    # 路由、工具、服务面、终端会话、面板
 pnpm --filter @zlink-cloudtech/dsh-ssh build   # tsc 类型 + tsdown 双半区产物
 ```
 

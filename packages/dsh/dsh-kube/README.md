@@ -129,10 +129,10 @@ once, or this package alone:
 ```sh
 ### Aggregate (recommended): shell + SSH + K8s in one install
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 
 ### This package alone
-dsh plugin --profile web add link:$(pwd)/packages/dsh-kube
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-kube
 ```
 
 Restart `dsh web`; the `K8s` tab appears in the remote panel. Install

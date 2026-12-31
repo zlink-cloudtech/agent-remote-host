@@ -57,10 +57,10 @@ ctx.inject(['remoteShell'], scope => {
 ```sh
 ### 聚合包（推荐）：壳 + SSH + K8s 一次装齐
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 
 ### 只装本包
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote-panel
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote-panel
 ```
 
 两种安装可以共存：聚合包插入带命名空间的 row id（`remote-*`），单实例守卫保证每个包只挂

@@ -68,14 +68,14 @@ plus SSH and Kubernetes in one), or this plugin alone:
 ```sh
 ### Aggregate (recommended): shell + SSH + K8s in one install
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-remote
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-remote
 
 ### From npm
 dsh plugin --profile web add @zlink-cloudtech/dsh-ssh@latest
 
 ### From the repository (development)
 pnpm install && pnpm -r build
-dsh plugin --profile web add link:$(pwd)/packages/dsh-ssh
+dsh plugin --profile web add link:$(pwd)/packages/dsh/dsh-ssh
 ```
 
 After installing, **restart `dsh web`**. Installed together with `@zlink-cloudtech/dsh-remote-panel`, this panel becomes the `SSH` tab of the shared **Remote** sidebar entry; installed alone it keeps its own "SSH" sidebar entry. The aggregate and a standalone install may coexist: distinct row ids, one live mount per package. The plugin description is injected into the Agent prompt automatically.
@@ -93,7 +93,8 @@ The settings panel (plugin config) toggles `announceToAgent` (whether to announc
 
 ```sh
 pnpm install --filter @zlink-cloudtech/dsh-ssh...
-pnpm --filter @zlink-cloudtech/dsh-ssh test    # unit tests: store + engine (embedded ssh2 Server + real sshd)
+pnpm --filter @zlink-cloudtech/ssh-core test   # engine + store (embedded ssh2 Server + real sshd), in packages/core/ssh-core
+pnpm --filter @zlink-cloudtech/dsh-ssh test    # routes, tools, service face, terminal sessions, panel
 pnpm --filter @zlink-cloudtech/dsh-ssh build   # tsc types + tsdown dual-half artifacts
 ```
 
