@@ -1,7 +1,7 @@
 {
   "name": "@zlink-cloudtech/kube-core",
   "description": "Kubernetes context management for remote-host apps, driven by kubeconfig only: cluster registry (owner-only JSON, path chosen by the app), merged KUBECONFIG view via kubectl config, guarded current-context switch with backup, read-back verification and undo, and single-cluster activation (state file, optional env projection, shell hook). Never contacts a cluster. No DSH dependency.",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {

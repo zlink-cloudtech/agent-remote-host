@@ -1,6 +1,6 @@
 {
   "name": "dsh-remote",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Remote operations (SSH, Kubernetes): domain cores under packages/core, DSH plugin apps under packages/dsh and standalone CLI apps under packages/cli.",

@@ -1,7 +1,7 @@
 {
   "name": "@zlink-cloudtech/remote-host",
   "description": "Command-line remote operations over SSH and kubeconfig: run commands, transfer files, forward ports and run cluster-wide on configured hosts, and read or switch kubeconfig contexts with backup and verification. Standalone app over ssh-core and kube-core with its own data directory (~/.remote-host); no DSH needed.",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {

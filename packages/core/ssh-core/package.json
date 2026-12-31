@@ -1,7 +1,7 @@
 {
   "name": "@zlink-cloudtech/ssh-core",
   "description": "SSH domain engine for remote-host apps: host store (owner-only JSON, path chosen by the app, import from ~/.ssh/config), a persistent ssh2 connection pool with ProxyJump and ProxyCommand, exec, PTY shells, SFTP, local port-forward tunnels and cluster execution. No DSH dependency.",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {

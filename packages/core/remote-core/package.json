@@ -1,7 +1,7 @@
 {
   "name": "@zlink-cloudtech/remote-core",
   "description": "Domain-free plumbing shared by the remote-host cores and apps: owner-only (0700/0600) atomic file writes and home-directory expansion. No DSH dependency.",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {
